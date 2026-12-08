@@ -21,6 +21,7 @@ Thumbs.db
 # 密钥与本地配置（隐私，禁止入库）
 .env
 .env.*
+!.env.example
 *.key
 *.pem
 config.json

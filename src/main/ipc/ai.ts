@@ -1,8 +1,9 @@
-import { ipcMain } from 'electron'
+import { ipcMain, shell } from 'electron'
 import { IPC } from '../../shared/ipc'
 import type {
   AiChatRequest,
   AiChunkEvent,
+  AiConfigInfo,
   AiDoneEvent,
   AiDraftRequest,
   AiErrorEvent,
@@ -18,7 +19,14 @@ import type {
   QuizGrade,
   QuizQuestion
 } from '../../shared/types'
-import { loadConfig, saveConfig } from '../lib/config'
+import {
+  ensureConfigFile,
+  envFilePaths,
+  loadConfig,
+  resolveApiKey,
+  resolveBaseUrl,
+  saveConfig
+} from '../lib/config'
 import { readTextFile, resolveInsideVault } from '../lib/fs-utils'
 import {
   AI_DEFAULT_BASE_URL,
@@ -38,16 +46,21 @@ const MAX_DRAFT_NOTE_CHARS = 12000
 const MAX_LINK_NOTE_CHARS = 12000
 
 function getAiStatus(): AiStatus {
-  const key = loadConfig().deepseekApiKey?.trim()
-  return { hasKey: Boolean(key), model: AI_MODEL }
+  const { value, source } = resolveApiKey()
+  return { hasKey: Boolean(value), model: AI_MODEL, keySource: source }
 }
 
 function requireAiConfig(): AiChatConfig {
-  const key = loadConfig().deepseekApiKey?.trim()
-  if (!key) throw new Error('未配置 DeepSeek API Key，请先在「学习」面板中配置')
+  const { value: key } = resolveApiKey()
+  if (!key) {
+    throw new Error(
+      '未配置 DeepSeek API Key：可在「学习」面板填写，或编辑本地配置文件 config.json / .env'
+    )
+  }
+  const { value: baseUrl } = resolveBaseUrl()
   return {
     apiKey: key,
-    baseUrl: process.env['DEEPSEEK_BASE_URL'] ?? AI_DEFAULT_BASE_URL,
+    baseUrl: baseUrl ?? AI_DEFAULT_BASE_URL,
     model: AI_MODEL
   }
 }
@@ -62,6 +75,22 @@ export function registerAiIpc(): void {
     else delete config.deepseekApiKey
     saveConfig(config)
     return getAiStatus()
+  })
+
+  ipcMain.handle(IPC.aiConfigInfo, (): AiConfigInfo => {
+    const key = resolveApiKey()
+    const baseUrl = resolveBaseUrl()
+    return {
+      configPath: ensureConfigFile(),
+      envFiles: envFilePaths(),
+      keySource: key.source,
+      baseUrl: baseUrl.value ?? AI_DEFAULT_BASE_URL,
+      baseUrlSource: baseUrl.source
+    }
+  })
+
+  ipcMain.handle(IPC.aiOpenConfig, (): void => {
+    shell.showItemInFolder(ensureConfigFile())
   })
 
   ipcMain.handle(IPC.aiGeneratePath, (_event, scopeDir: string): Promise<LearningPath> => {

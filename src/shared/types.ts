@@ -51,9 +51,22 @@ export interface IndexUpdatedEvent {
   paths: string[]
 }
 
+/** 配置来源：进程环境变量 > .env 文件 > config.json */
+export type AiKeySource = 'process' | 'env-file' | 'config'
+
 export interface AiStatus {
   hasKey: boolean
   model: string
+  /** Key 实际生效的来源，未配置时为 null */
+  keySource: AiKeySource | null
+}
+
+export interface AiConfigInfo {
+  configPath: string
+  envFiles: string[]
+  keySource: AiKeySource | null
+  baseUrl: string
+  baseUrlSource: AiKeySource | null
 }
 
 export interface LearningNode {

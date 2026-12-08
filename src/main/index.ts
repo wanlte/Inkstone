@@ -5,7 +5,7 @@ import { IPC } from '../shared/ipc'
 import type { FileChangedEvent, IndexUpdatedEvent } from '../shared/types'
 import { registerIpcHandlers } from './ipc'
 import { broadcast } from './lib/broadcast'
-import { loadConfig } from './lib/config'
+import { ensureConfigFile, loadConfig } from './lib/config'
 import { readTextFile } from './lib/fs-utils'
 import { indexRemove, indexUpsert, rebuildIndexes } from './services/indexer'
 import { vaultService } from './services/vault-service'
@@ -95,6 +95,7 @@ if (isDev || app.requestSingleInstanceLock()) {
   })
 
   void app.whenReady().then(async () => {
+    ensureConfigFile()
     registerIpcHandlers()
     forwardWatcherEvents()
     await openLastVault()

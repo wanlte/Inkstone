@@ -31,6 +31,8 @@ const api: Api = {
   ai: {
     status: () => ipcRenderer.invoke(IPC.aiStatus),
     setKey: (key) => ipcRenderer.invoke(IPC.aiSetKey, key),
+    configInfo: () => ipcRenderer.invoke(IPC.aiConfigInfo),
+    openConfig: () => ipcRenderer.invoke(IPC.aiOpenConfig),
     generatePath: (scopeDir) => ipcRenderer.invoke(IPC.aiGeneratePath, scopeDir),
     chat: (request) => ipcRenderer.invoke(IPC.aiChat, request),
     draftNote: (request) => ipcRenderer.invoke(IPC.aiDraftNote, request),

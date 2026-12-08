@@ -1,6 +1,7 @@
 import type {
   AiChatRequest,
   AiChunkEvent,
+  AiConfigInfo,
   AiDoneEvent,
   AiDraftRequest,
   AiErrorEvent,
@@ -42,6 +43,8 @@ export const IPC = {
   searchQuery: 'search:query',
   aiStatus: 'ai:status',
   aiSetKey: 'ai:set-key',
+  aiConfigInfo: 'ai:config-info',
+  aiOpenConfig: 'ai:open-config',
   aiGeneratePath: 'ai:generate-path',
   aiChat: 'ai:chat',
   aiDraftNote: 'ai:draft-note',
@@ -81,6 +84,8 @@ export interface Api {
   ai: {
     status(): Promise<AiStatus>
     setKey(key: string | null): Promise<AiStatus>
+    configInfo(): Promise<AiConfigInfo>
+    openConfig(): Promise<void>
     generatePath(scopeDir: string): Promise<LearningPath>
     chat(request: AiChatRequest): Promise<void>
     draftNote(request: AiDraftRequest): Promise<AiNoteDraft>

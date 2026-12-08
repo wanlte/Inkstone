@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type {
   AiChatMessage,
   AiChunkEvent,
+  AiConfigInfo,
   AiDoneEvent,
   AiErrorEvent,
   AiNoteDraft,
@@ -109,6 +110,7 @@ async function writeProgressFile(progress: LearningProgress): Promise<SaveProgre
 
 interface AiState {
   status: AiStatus | null
+  configInfo: AiConfigInfo | null
   scopeDir: string
   pathData: LearningPath | null
   pathLoading: boolean
@@ -129,6 +131,8 @@ interface AiState {
   setScope: (dir: string) => void
   saveKey: (key: string) => Promise<void>
   clearKey: () => Promise<void>
+  loadConfigInfo: () => Promise<void>
+  openConfig: () => Promise<void>
   generatePath: () => Promise<void>
   selectNode: (node: LearningNode) => void
   sendMessage: (text: string) => Promise<void>
@@ -177,6 +181,7 @@ interface AiState {
 
 export const useAiStore = create<AiState>((set, get) => ({
   status: null,
+  configInfo: null,
   scopeDir: '',
   pathData: null,
   pathLoading: false,
@@ -209,7 +214,8 @@ export const useAiStore = create<AiState>((set, get) => ({
 
   async init() {
     try {
-      set({ status: await api.ai.status() })
+      const [status, configInfo] = await Promise.all([api.ai.status(), api.ai.configInfo()])
+      set({ status, configInfo })
     } catch {
       // 主进程未就绪时保持空状态
     }
@@ -244,11 +250,25 @@ export const useAiStore = create<AiState>((set, get) => ({
   async saveKey(key) {
     const status = await api.ai.setKey(key.trim() || null)
     set({ status })
+    void get().loadConfigInfo()
   },
 
   async clearKey() {
     const status = await api.ai.setKey(null)
     set({ status })
+    void get().loadConfigInfo()
+  },
+
+  async loadConfigInfo() {
+    try {
+      set({ configInfo: await api.ai.configInfo() })
+    } catch {
+      // 读取失败时保留上一次展示
+    }
+  },
+
+  async openConfig() {
+    await api.ai.openConfig()
   },
 
   async generatePath() {

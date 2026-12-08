@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { TreeNode } from '@shared/types'
+import type { AiConfigInfo, AiKeySource, TreeNode } from '@shared/types'
 import { useAiStore } from '../../stores/aiStore'
 import { useVaultStore } from '../../stores/vaultStore'
 import { ChatView } from './ChatView'
@@ -24,8 +24,23 @@ function collectDirs(nodes: TreeNode[], prefix: string): DirOption[] {
   return dirs
 }
 
+function keySourceHint(source: AiKeySource | null, info: AiConfigInfo | null): string | null {
+  if (source === 'process') {
+    return '当前 Key 来自环境变量 DEEPSEEK_API_KEY，优先级最高，会覆盖面板与配置文件中的值。'
+  }
+  if (source === 'env-file') {
+    const files = info?.envFiles.join(' / ') ?? '.env'
+    return `当前 Key 来自 ${files}，优先级高于 config.json；如需改用面板中的 Key，请先删掉该文件里的 DEEPSEEK_API_KEY。`
+  }
+  if (source === 'config') {
+    return `当前 Key 保存在本地配置文件：${info?.configPath ?? 'config.json'}`
+  }
+  return null
+}
+
 export function AiPanel(): React.JSX.Element {
   const status = useAiStore((s) => s.status)
+  const configInfo = useAiStore((s) => s.configInfo)
   const scopeDir = useAiStore((s) => s.scopeDir)
   const pathLoading = useAiStore((s) => s.pathLoading)
   const pathError = useAiStore((s) => s.pathError)
@@ -49,6 +64,7 @@ export function AiPanel(): React.JSX.Element {
 
   const dirOptions = useMemo(() => [{ path: '', label: '根目录' }, ...collectDirs(tree, '')], [tree])
   const needsKey = !status?.hasKey || editingKey
+  const statusHint = keySourceHint(status?.keySource ?? null, configInfo)
 
   const handleSaveKey = async (): Promise<void> => {
     const key = keyInput.trim()
@@ -89,16 +105,24 @@ export function AiPanel(): React.JSX.Element {
                 取消
               </button>
             )}
+            <button onClick={() => void useAiStore.getState().openConfig()}>配置文件</button>
           </div>
-          <div className="ai-hint">Key 只保存在本机用户配置中，不写入知识库，也不会暴露给页面脚本。</div>
+          <div className="ai-hint">
+            Key 只保存在本机用户配置中，不写入知识库，也不会暴露给页面脚本。也可以直接编辑{' '}
+            {configInfo?.configPath ?? 'config.json'}，或在项目根目录 .env 写入 DEEPSEEK_API_KEY。
+          </div>
           {saveError && <div className="ai-error">{saveError}</div>}
         </div>
       ) : (
-        <div className="ai-key-row">
-          <span>DeepSeek：已配置（{status?.model}）</span>
-          <button onClick={() => setEditingKey(true)}>更换</button>
-          <button onClick={() => void useAiStore.getState().clearKey()}>清除</button>
-        </div>
+        <>
+          <div className="ai-key-row">
+            <span>DeepSeek：已配置（{status?.model}）</span>
+            <button onClick={() => setEditingKey(true)}>更换</button>
+            <button onClick={() => void useAiStore.getState().clearKey()}>清除</button>
+            <button onClick={() => void useAiStore.getState().openConfig()}>配置文件</button>
+          </div>
+          {statusHint && <div className="ai-hint">{statusHint}</div>}
+        </>
       )}
 
       <div className="ai-scope-row">
