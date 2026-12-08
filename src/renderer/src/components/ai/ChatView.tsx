@@ -1,0 +1,127 @@
+import { useEffect, useRef, useState } from 'react'
+import { useAiStore } from '../../stores/aiStore'
+import { useDocStore } from '../../stores/docStore'
+
+export function ChatView(): React.JSX.Element {
+  const currentNode = useAiStore((s) => s.currentNode)
+  const messages = useAiStore((s) => s.messages)
+  const streamingText = useAiStore((s) => s.streamingText)
+  const streaming = useAiStore((s) => s.streaming)
+  const chatError = useAiStore((s) => s.chatError)
+  const draft = useAiStore((s) => s.draft)
+  const draftLoading = useAiStore((s) => s.draftLoading)
+  const draftError = useAiStore((s) => s.draftError)
+  const logSaving = useAiStore((s) => s.logSaving)
+  const logNotice = useAiStore((s) => s.logNotice)
+  const [text, setText] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const el = listRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [messages, streamingText])
+
+  const handleSend = async (): Promise<void> => {
+    const value = text.trim()
+    if (!value) return
+    setText('')
+    await useAiStore.getState().sendMessage(value)
+  }
+
+  return (
+    <div className="ai-chat">
+      <div className="ai-chat-header">
+        <span>对话学习</span>
+        {currentNode && <span className="ai-chat-node">{currentNode.title}</span>}
+        <button
+          className="ai-draft-btn"
+          onClick={() => void useAiStore.getState().draftNote()}
+          disabled={!currentNode?.notePath || streaming || draftLoading}
+          title={currentNode?.notePath ? '让 AI 整篇重写这篇笔记' : '当前节点没有关联笔记'}
+        >
+          {draftLoading ? '起草中…' : '起草笔记改进'}
+        </button>
+        <button
+          className="ai-draft-btn ai-log-btn"
+          onClick={() => void useAiStore.getState().saveChatToLog()}
+          disabled={streaming || logSaving}
+          title="把最近一轮问答存入当前学习范围的《学习日志.md》"
+        >
+          {logSaving ? '保存中…' : '存入日志'}
+        </button>
+        <button
+          className="ai-draft-btn ai-log-btn"
+          onClick={() => void useAiStore.getState().saveSessionToLog()}
+          disabled={streaming || logSaving}
+          title="把本次会话的全部问答存入《学习日志.md》"
+        >
+          存整段
+        </button>
+      </div>
+      {logNotice && <div className="ai-log-notice">{logNotice}</div>}
+      <div className="ai-messages" ref={listRef}>
+        {messages.length === 0 && !streaming && (
+          <div className="ai-hint">
+            {currentNode ? '直接回答上面的检验问题，或向 AI 提问。' : '先在上方学习路径中选择一个节点。'}
+          </div>
+        )}
+        {messages.map((message, index) => (
+          <div key={index} className={`ai-bubble ${message.role}`}>
+            {message.content}
+            {message.role === 'assistant' && message.sources && message.sources.length > 0 && (
+              <div className="ai-sources">
+                {message.sources.slice(0, 6).map((rel) => (
+                  <button
+                    key={rel}
+                    className="ai-source-chip"
+                    title={rel}
+                    onClick={() => void useDocStore.getState().openFile(rel)}
+                  >
+                    {rel.slice(rel.lastIndexOf('/') + 1).replace(/\.md$/i, '')}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+        {streaming && <div className="ai-bubble assistant">{streamingText || '思考中…'}</div>}
+      </div>
+      {draft && (
+        <div className="ai-draft-card">
+          <div className="ai-draft-title">笔记改进提案：{draft.rel}</div>
+          {draft.summary && <div className="ai-draft-summary">{draft.summary}</div>}
+          <pre className="ai-draft-preview">{draft.content}</pre>
+          <div className="ai-draft-actions">
+            <button onClick={() => void useAiStore.getState().applyDraft()}>应用到笔记</button>
+            <button onClick={() => useAiStore.getState().discardDraft()}>放弃</button>
+          </div>
+        </div>
+      )}
+      {draftError && <div className="ai-error">{draftError}</div>}
+      {chatError && <div className="ai-error">{chatError}</div>}
+      <div className="ai-input-row">
+        <textarea
+          className="ai-input ai-textarea"
+          rows={2}
+          placeholder={currentNode ? '输入问题或回答，Enter 发送' : '先在路径中选择一个学习节点'}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault()
+              void handleSend()
+            }
+          }}
+          disabled={!currentNode}
+        />
+        {streaming ? (
+          <button onClick={() => useAiStore.getState().stop()}>停止</button>
+        ) : (
+          <button onClick={() => void handleSend()} disabled={!currentNode || !text.trim()}>
+            发送
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

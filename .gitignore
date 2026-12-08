@@ -1,0 +1,35 @@
+# 依赖与构建产物
+node_modules/
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# 日志、缓存与临时文件
+*.log
+coverage/
+.cache/
+tmp/
+*.tmp
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# 密钥与本地配置（隐私，禁止入库）
+.env
+.env.*
+*.key
+*.pem
+config.json
+secrets.json
+!config.example.json
+
+# 本地知识库运行时数据（个人学习记录，隐私）
+学习日志.md
+错题本.md
+学习进度.md
+.obsidian/
+.trash/
