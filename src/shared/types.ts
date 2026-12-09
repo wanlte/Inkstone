@@ -12,6 +12,18 @@ export interface VaultOpenResult {
   tree: TreeNode[]
 }
 
+export interface VaultRecent {
+  root: string
+  name: string
+  exists: boolean
+}
+
+export interface VaultSession {
+  tabs: string[]
+  active: string | null
+  scopeDir: string
+}
+
 export interface FileContent {
   rel: string
   content: string
@@ -22,6 +34,24 @@ export type SaveResult = { status: 'ok'; mtime: number } | { status: 'conflict' 
 
 export interface FileChangedEvent {
   rel: string
+}
+
+export type RelocateKind = 'rename' | 'move'
+
+export interface RelocateImpact {
+  affected: number
+}
+
+export interface RelocateResult {
+  rel: string
+  affected: number
+  updated: number
+  mtime: number
+}
+
+export interface TemplateInfo {
+  name: string
+  path: string
 }
 
 export interface TitleEntry {
@@ -49,6 +79,13 @@ export interface SearchHit {
 
 export interface IndexUpdatedEvent {
   paths: string[]
+}
+
+export interface DailyReviewCandidate {
+  path: string
+  title: string
+  mtime: number
+  linkCount: number
 }
 
 /** 配置来源：进程环境变量 > .env 文件 > config.json */
@@ -91,10 +128,53 @@ export interface LearningPath {
 
 export type AiRole = 'user' | 'assistant'
 
+export interface AiUsage {
+  promptTokens: number
+  completionTokens: number
+  cacheHitTokens: number
+  cacheMissTokens: number
+  costUsd: number
+}
+
+export interface AiUsageTotals {
+  calls: number
+  promptTokens: number
+  completionTokens: number
+  costUsd: number
+}
+
+export interface AiUsageReport {
+  today: AiUsageTotals
+  month: AiUsageTotals
+  model: string
+  peakNow: boolean
+}
+
+export type AiUsageKind =
+  | 'chat'
+  | 'path'
+  | 'synthesis'
+  | 'link-suggest'
+  | 'folder-links'
+  | 'file-ops'
+  | 'quiz'
+  | 'grade'
+  | 'feynman'
+  | 'draft'
+
 export interface AiChatMessage {
   role: AiRole
   content: string
   sources?: string[]
+  citations?: AiCitationSummary
+  usage?: AiUsage
+  fileOps?: AiFileOpSuggestion[]
+}
+
+export interface AiCitationSummary {
+  cited: number
+  total: number
+  uncited: number
 }
 
 export interface AiCoachNode {
@@ -108,6 +188,8 @@ export interface AiChatRequest {
   scopeDir: string
   node: AiCoachNode | null
   messages: AiChatMessage[]
+  pinnedSources?: string[]
+  mode?: 'coach' | 'qa'
 }
 
 export interface AiChunkEvent {
@@ -119,6 +201,8 @@ export interface AiDoneEvent {
   requestId: string
   aborted: boolean
   sources?: string[]
+  citations?: AiCitationSummary
+  usage?: AiUsage
 }
 
 export interface AiErrorEvent {
@@ -149,6 +233,115 @@ export interface AiLinkSuggestion {
 
 export interface AiLinkSuggestResult {
   related: AiLinkSuggestion[]
+}
+
+export interface AiFolderLinkSuggestion {
+  from: string
+  to: string
+  title: string
+  reason: string
+  kind: 'inline' | 'related'
+  snippet: string
+}
+
+export interface AiFolderLinkGroup {
+  rel: string
+  suggestions: AiFolderLinkSuggestion[]
+}
+
+export interface AiFolderLinkPreview {
+  dir: string
+  groups: AiFolderLinkGroup[]
+  analyzed: number
+  skipped: number
+  usage?: AiUsage
+}
+
+export interface AiFolderLinkApplyItem {
+  from: string
+  to: string
+  reason: string
+}
+
+export interface AiFolderLinkApplyRequest {
+  dir: string
+  items: AiFolderLinkApplyItem[]
+}
+
+export interface AiFolderLinkApplyResult {
+  applied: number
+  skipped: number
+  files: string[]
+}
+
+export interface AiFolderLinkUndoInfo {
+  available: boolean
+  dir: string
+  files: number
+}
+
+export interface AiFolderLinkUndoResult {
+  restored: number
+  skipped: number
+  files: string[]
+}
+
+export type AiFileOpKind = 'create' | 'update' | 'append' | 'move'
+
+export interface AiFileOpSuggestion {
+  kind: AiFileOpKind
+  path: string
+  to?: string
+  content?: string
+  reason: string
+  summary?: string
+  mtime?: number
+}
+
+export interface AiFileOpsPlanRequest {
+  scopeDir: string
+  node: AiCoachNode | null
+  messages: AiChatMessage[]
+}
+
+export interface AiFileOpsPlanResult {
+  reply: string
+  operations: AiFileOpSuggestion[]
+  sources: string[]
+  rejected: number
+  usage?: AiUsage
+}
+
+export interface AiFileOpsApplyItem {
+  kind: AiFileOpKind
+  path: string
+  to?: string
+  content?: string
+  mtime?: number
+}
+
+export interface AiFileOpsApplyRequest {
+  items: AiFileOpsApplyItem[]
+}
+
+export interface AiFileOpsMove {
+  from: string
+  to: string
+  mtime: number
+}
+
+export interface AiFileOpsApplyResult {
+  applied: number
+  skipped: number
+  files: string[]
+  moves: AiFileOpsMove[]
+}
+
+export interface AiFileOpsUndoResult {
+  restored: number
+  skipped: number
+  files: string[]
+  moves: AiFileOpsMove[]
 }
 
 export interface LinkGraphNode {
@@ -203,4 +396,21 @@ export interface AiFeynmanResult {
   gaps: string[]
   feedback: string
   appendix: string
+}
+
+export type SynthesisKind = 'summary' | 'interview'
+
+export interface AiSynthesizeRequest {
+  paths: string[]
+  query: string
+  kind: SynthesisKind
+}
+
+export interface AiSynthesisResult {
+  title: string
+  content: string
+  citedSources: string[]
+  uncitedParagraphs: number
+  noteCount: number
+  usage?: AiUsage
 }

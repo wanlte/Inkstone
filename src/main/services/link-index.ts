@@ -9,6 +9,11 @@ export interface LinkRef extends ParsedLink {
   resolved: string | null
 }
 
+export interface LinkReference {
+  sourcePath: string
+  link: LinkRef
+}
+
 function baseName(rel: string): string {
   return rel.slice(rel.lastIndexOf('/') + 1).replace(/\.md$/i, '')
 }
@@ -130,6 +135,24 @@ export class LinkIndex {
     return [...this.names.entries()]
       .map(([path, name]) => ({ path, name }))
       .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN') || a.path.localeCompare(b.path))
+  }
+
+  linkCount(rel: string): number {
+    const outgoing = (this.outgoing.get(rel) ?? []).filter((link) => link.resolved !== null).length
+    return (this.incoming.get(rel)?.size ?? 0) + outgoing
+  }
+
+  referencesTo(target: string): LinkReference[] {
+    const sources = this.incoming.get(target)
+    if (!sources) return []
+
+    const result: LinkReference[] = []
+    for (const sourcePath of sources) {
+      for (const link of this.outgoing.get(sourcePath) ?? []) {
+        if (link.resolved === target) result.push({ sourcePath, link })
+      }
+    }
+    return result
   }
 
   resolve(sourceRel: string, target: string): string | null {

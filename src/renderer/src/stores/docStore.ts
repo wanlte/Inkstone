@@ -32,8 +32,11 @@ interface DocState {
   indexRev: number
   tabs: DocTab[]
   openFile: (rel: string, line?: number) => Promise<void>
+  restoreTabs: (rels: string[], active: string | null) => Promise<void>
   switchTab: (rel: string) => Promise<void>
   closeTab: (rel: string) => Promise<void>
+  closeTabsUnder: (prefix: string) => Promise<void>
+  retargetFile: (oldRel: string, newRel: string, mtime: number) => void
   onEditorChange: (text: string) => void
   save: () => Promise<void>
   reloadFromDisk: () => Promise<void>
@@ -41,6 +44,7 @@ interface DocState {
   handleExternalChange: (rel: string) => Promise<void>
   isDirtyPath: (rel: string) => boolean
   refreshBufferFromDisk: (rel: string) => Promise<void>
+  flushAll: () => Promise<boolean>
   closeFile: () => void
 }
 
@@ -215,6 +219,50 @@ export const useDocStore = create<DocState>((set, get) => {
       }
     },
 
+    async restoreTabs(rels, active) {
+      const seq = ++openSeq
+      clearSaveTimer()
+      const loaded: { path: string; content: string; mtime: number }[] = []
+      for (const rel of rels) {
+        try {
+          const data = await api.file.read(rel)
+          if (seq !== openSeq) return
+          loaded.push({ path: rel, content: data.content, mtime: data.mtime })
+        } catch {
+          // 恢复时文件已不存在，跳过该标签
+        }
+      }
+      if (seq !== openSeq || loaded.length === 0) return
+
+      for (const item of loaded) {
+        buffers.set(item.path, {
+          content: item.content,
+          savedContent: item.content,
+          mtime: item.mtime,
+          dirty: false,
+          status: 'idle'
+        })
+      }
+      const activeItem = loaded.find((item) => item.path === active) ?? loaded[0]
+      if (!activeItem) return
+      set((state) => ({
+        tabs: loaded.map((item) => ({
+          path: item.path,
+          dirty: false,
+          status: 'idle' as DocStatus
+        })),
+        path: activeItem.path,
+        content: activeItem.content,
+        savedContent: activeItem.content,
+        mtime: activeItem.mtime,
+        dirty: false,
+        status: 'idle',
+        externalRev: state.externalRev + 1,
+        lastError: null,
+        revealLine: null
+      }))
+    },
+
     async switchTab(rel) {
       useUiStore.getState().setMainView('editor')
       if (get().path === rel) return
@@ -254,6 +302,40 @@ export const useDocStore = create<DocState>((set, get) => {
       } else {
         get().closeFile()
       }
+    },
+
+    async closeTabsUnder(prefix) {
+      if (!prefix) return
+      const targets = get()
+        .tabs.map((tab) => tab.path)
+        .filter((rel) => rel === prefix || rel.startsWith(`${prefix}/`))
+      for (const rel of targets) await get().closeTab(rel)
+    },
+
+    retargetFile(oldRel, newRel, mtime) {
+      if (oldRel === newRel) return
+      const buf = buffers.get(oldRel)
+      if (!buf) return
+
+      buffers.delete(oldRel)
+      buffers.set(newRel, { ...buf, mtime })
+      const wasActive = get().path === oldRel
+      set((state) => ({
+        tabs: state.tabs.map((tab) => (tab.path === oldRel ? { ...tab, path: newRel } : tab)),
+        ...(wasActive
+          ? {
+              path: newRel,
+              content: buf.content,
+              savedContent: buf.savedContent,
+              mtime,
+              dirty: buf.dirty,
+              status: buf.status,
+              externalRev: state.externalRev + 1,
+              revealLine: null,
+              lastError: null
+            }
+          : {})
+      }))
     },
 
     onEditorChange(text) {
@@ -448,6 +530,17 @@ export const useDocStore = create<DocState>((set, get) => {
           tabs: updateTab(state.tabs, rel, { dirty: false, status: 'idle' })
         }))
       }
+    },
+
+    async flushAll() {
+      clearSaveTimer()
+      for (const tab of get().tabs) {
+        const buf = buffers.get(tab.path)
+        if (!buf?.dirty) continue
+        const result = await saveBuffer(tab.path)
+        if (result === 'conflict' || result === 'error') return false
+      }
+      return true
     },
 
     closeFile() {

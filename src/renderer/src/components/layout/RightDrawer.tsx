@@ -37,15 +37,22 @@ export function RightDrawer(): React.JSX.Element | null {
           ×
         </button>
       </div>
-      <div className="right-drawer-body">
-        {tab === 'backlinks' &&
-          (hasDoc ? (
-            <BacklinksPanel />
-          ) : (
-            <div className="panel-empty">打开一篇笔记后显示反向链接。</div>
-          ))}
+      <div className={`right-drawer-body drawer-body-${tab}`}>
+        {tab === 'backlinks' && (
+          <div className="drawer-scroll">
+            {hasDoc ? (
+              <BacklinksPanel />
+            ) : (
+              <div className="panel-empty">打开一篇笔记后显示反向链接。</div>
+            )}
+          </div>
+        )}
         {tab === 'ai' && <AiPanel />}
-        {tab === 'links' && <LinkSuggestPanel />}
+        {tab === 'links' && (
+          <div className="drawer-scroll">
+            <LinkSuggestPanel />
+          </div>
+        )}
         {tab === 'graph' && <GraphPanel />}
       </div>
     </aside>

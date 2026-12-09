@@ -1,23 +1,64 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { TreeNode } from '@shared/types'
+import { api } from '../../api'
 import { splitManagedNodes } from '../../lib/tree-managed'
+import { refreshTitles } from '../../lib/titles'
 import { useDocStore } from '../../stores/docStore'
+import { useVaultStore } from '../../stores/vaultStore'
+import { FileContextMenu } from './FileContextMenu'
+import { FileOpDialog } from './FileOpDialog'
+import { FolderLinkDialog } from './FolderLinkDialog'
 
 interface Props {
   nodes: TreeNode[]
 }
 
+interface MenuState {
+  x: number
+  y: number
+  node: TreeNode | null
+  dirRel: string
+}
+
+type DialogState =
+  | { kind: 'new-note'; dirRel: string }
+  | { kind: 'new-dir'; dirRel: string }
+  | { kind: 'rename'; node: TreeNode }
+  | { kind: 'move'; node: TreeNode }
+
 const MANAGED_KEY = '__managed__'
+
+function parentDirOf(rel: string): string {
+  return rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
+}
 
 export function FileTree({ nodes }: Props): React.JSX.Element {
   const activePath = useDocStore((s) => s.path)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
     () => new Set([MANAGED_KEY])
   )
+  const [menu, setMenu] = useState<MenuState | null>(null)
+  const [dialog, setDialog] = useState<DialogState | null>(null)
+  const [aiLinkDir, setAiLinkDir] = useState<string | null>(null)
+  const [undoFiles, setUndoFiles] = useState(0)
+  const [notice, setNotice] = useState('')
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const { regular, managed } = splitManagedNodes(nodes)
 
-  if (regular.length === 0 && managed.length === 0) {
-    return <div className="tree-empty">这个文件夹里没有 .md 文件</div>
+  const showNotice = (message: string): void => {
+    setNotice(message)
+    if (noticeTimer.current !== null) clearTimeout(noticeTimer.current)
+    noticeTimer.current = setTimeout(() => {
+      noticeTimer.current = null
+      setNotice('')
+    }, 4000)
+  }
+
+  const refreshUndoInfo = (): void => {
+    void api.ai
+      .folderLinksUndoInfo()
+      .then((info) => setUndoFiles(info.available ? info.files : 0))
+      .catch(() => setUndoFiles(0))
   }
 
   const toggleDir = (dirPath: string): void => {
@@ -29,6 +70,39 @@ export function FileTree({ nodes }: Props): React.JSX.Element {
     })
   }
 
+  const openRootMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
+    event.preventDefault()
+    setMenu({ x: event.clientX, y: event.clientY, node: null, dirRel: '' })
+    refreshUndoInfo()
+  }
+
+  const openNodeMenu = (event: React.MouseEvent<HTMLDivElement>, node: TreeNode): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    setMenu({
+      x: event.clientX,
+      y: event.clientY,
+      node,
+      dirRel: node.type === 'dir' ? node.path : parentDirOf(node.path)
+    })
+    refreshUndoInfo()
+  }
+
+  const handleDelete = async (node: TreeNode): Promise<void> => {
+    const label = node.type === 'file' ? node.name.replace(/\.md$/i, '') : node.name
+    if (!window.confirm(`将「${label}」移到系统回收站？`)) return
+    if (!(await useDocStore.getState().flushAll())) return
+    try {
+      await api.file.trash(node.path)
+      await useDocStore.getState().closeTabsUnder(node.path)
+      await useVaultStore.getState().refreshTree()
+      void refreshTitles()
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      useDocStore.setState({ lastError: `删除失败：${message}` })
+    }
+  }
+
   const renderNodes = (list: TreeNode[], depth: number): ReactNode =>
     list.map((node) => {
       const indent = { paddingLeft: `${8 + depth * 14}px` }
@@ -36,7 +110,12 @@ export function FileTree({ nodes }: Props): React.JSX.Element {
         const isCollapsed = collapsed.has(node.path)
         return (
           <div key={node.path}>
-            <div className="tree-row dir" style={indent} onClick={() => toggleDir(node.path)}>
+            <div
+              className="tree-row dir"
+              style={indent}
+              onClick={() => toggleDir(node.path)}
+              onContextMenu={(event) => openNodeMenu(event, node)}
+            >
               <span className="caret">{isCollapsed ? '▸' : '▾'}</span>
               {node.name}
             </div>
@@ -51,38 +130,137 @@ export function FileTree({ nodes }: Props): React.JSX.Element {
           style={indent}
           title={node.path}
           onClick={() => void useDocStore.getState().openFile(node.path)}
+          onContextMenu={(event) => openNodeMenu(event, node)}
         >
           {node.name.replace(/\.md$/i, '')}
         </div>
       )
     })
 
+  const handleUndoLinks = async (): Promise<void> => {
+    if (!window.confirm(`撤销上次 AI 批量链接？将恢复 ${undoFiles} 篇笔记的写入前内容。`)) return
+    try {
+      if (!(await useDocStore.getState().flushAll())) return
+      const result = await api.ai.folderLinksUndo()
+      for (const rel of result.files) {
+        await useDocStore.getState().refreshBufferFromDisk(rel)
+      }
+      void refreshTitles()
+      setUndoFiles(0)
+      showNotice(
+        `已撤销 ${result.restored} 篇笔记的链接${result.skipped > 0 ? `，${result.skipped} 篇因内容已变化被跳过` : ''}`
+      )
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      useDocStore.setState({ lastError: `撤销 AI 链接失败：${message}` })
+    }
+  }
+
   return (
-    <div className="tree">
-      {renderNodes(regular, 0)}
-      {managed.length > 0 && (
-        <div>
-          <div
-            className="tree-row dir"
-            style={{ paddingLeft: '8px' }}
-            onClick={() => toggleDir(MANAGED_KEY)}
-          >
-            <span className="caret">{collapsed.has(MANAGED_KEY) ? '▸' : '▾'}</span>
-            学习文件（{managed.length}）
-          </div>
-          {!collapsed.has(MANAGED_KEY) &&
-            managed.map((node) => (
+    <div className="tree" onContextMenu={openRootMenu}>
+      {notice && <div className="tree-notice">{notice}</div>}
+      {regular.length === 0 && managed.length === 0 ? (
+        <div className="tree-empty">这个文件夹里没有 .md 文件</div>
+      ) : (
+        <>
+          {renderNodes(regular, 0)}
+          {managed.length > 0 && (
+            <div>
               <div
-                key={node.path}
-                className={`tree-row file${node.path === activePath ? ' active' : ''}`}
-                style={{ paddingLeft: '22px' }}
-                title={node.path}
-                onClick={() => void useDocStore.getState().openFile(node.path)}
+                className="tree-row dir"
+                style={{ paddingLeft: '8px' }}
+                onClick={() => toggleDir(MANAGED_KEY)}
+                onContextMenu={(event) => event.stopPropagation()}
               >
-                {node.name.replace(/\.md$/i, '')}
+                <span className="caret">{collapsed.has(MANAGED_KEY) ? '▸' : '▾'}</span>
+                学习文件（{managed.length}）
               </div>
-            ))}
-        </div>
+              {!collapsed.has(MANAGED_KEY) &&
+                managed.map((node) => (
+                  <div
+                    key={node.path}
+                    className={`tree-row file${node.path === activePath ? ' active' : ''}`}
+                    style={{ paddingLeft: '22px' }}
+                    title={node.path}
+                    onClick={() => void useDocStore.getState().openFile(node.path)}
+                    onContextMenu={(event) => event.stopPropagation()}
+                  >
+                    {node.name.replace(/\.md$/i, '')}
+                  </div>
+                ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {menu && (
+        <FileContextMenu
+          x={menu.x}
+          y={menu.y}
+          node={menu.node}
+          onNewNote={() => {
+            const dirRel = menu.dirRel
+            setMenu(null)
+            setDialog({ kind: 'new-note', dirRel })
+          }}
+          onNewDir={() => {
+            const dirRel = menu.dirRel
+            setMenu(null)
+            setDialog({ kind: 'new-dir', dirRel })
+          }}
+          onRename={() => {
+            const node = menu.node
+            setMenu(null)
+            if (node?.type === 'file') setDialog({ kind: 'rename', node })
+          }}
+          onMove={() => {
+            const node = menu.node
+            setMenu(null)
+            if (node?.type === 'file') setDialog({ kind: 'move', node })
+          }}
+          onDelete={() => {
+            const node = menu.node
+            setMenu(null)
+            if (node) void handleDelete(node)
+          }}
+          onAiLinks={() => {
+            const dirRel = menu.dirRel
+            setMenu(null)
+            setAiLinkDir(dirRel)
+          }}
+          onUndoLinks={() => {
+            setMenu(null)
+            void handleUndoLinks()
+          }}
+          undoFiles={undoFiles}
+          onClose={() => setMenu(null)}
+        />
+      )}
+
+      {dialog?.kind === 'new-note' && (
+        <FileOpDialog
+          kind="new-note"
+          dirRel={dialog.dirRel}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'new-dir' && (
+        <FileOpDialog kind="new-dir" dirRel={dialog.dirRel} onClose={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'rename' && (
+        <FileOpDialog kind="rename" node={dialog.node} onClose={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'move' && (
+        <FileOpDialog
+          kind="move"
+          node={dialog.node}
+          nodes={nodes}
+          onClose={() => setDialog(null)}
+        />
+      )}
+
+      {aiLinkDir !== null && (
+        <FolderLinkDialog dir={aiLinkDir} onClose={() => setAiLinkDir(null)} />
       )}
     </div>
   )

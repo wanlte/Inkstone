@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAiStore } from '../../stores/aiStore'
 import { useDocStore } from '../../stores/docStore'
+import { SourcePicker } from './SourcePicker'
+import { UsageLine } from './UsageLine'
+
+function baseTitle(rel: string): string {
+  return rel.slice(rel.lastIndexOf('/') + 1).replace(/\.md$/i, '')
+}
 
 export function ChatView(): React.JSX.Element {
   const currentNode = useAiStore((s) => s.currentNode)
@@ -13,7 +19,9 @@ export function ChatView(): React.JSX.Element {
   const draftError = useAiStore((s) => s.draftError)
   const logSaving = useAiStore((s) => s.logSaving)
   const logNotice = useAiStore((s) => s.logNotice)
+  const pinnedSources = useAiStore((s) => s.pinnedSources)
   const [text, setText] = useState('')
+  const [pickerOpen, setPickerOpen] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -32,25 +40,54 @@ export function ChatView(): React.JSX.Element {
     <div className="ai-chat">
       <div className="ai-chat-header">
         <span>对话学习</span>
-        {currentNode && <span className="ai-chat-node">{currentNode.title}</span>}
+        {currentNode && (
+          <span className="ai-chat-node" title={currentNode.title}>
+            {currentNode.title}
+          </span>
+        )}
+      </div>
+      <div className="ai-pinned-bar">
+        {pinnedSources.length === 0 ? (
+          <button className="ai-pinned-add" onClick={() => setPickerOpen(true)}>
+            固定参考笔记（2–5 篇）
+          </button>
+        ) : (
+          <>
+            <span className="ai-pinned-label">参考</span>
+            <div className="ai-pinned-chips">
+              {pinnedSources.map((rel) => (
+                <button
+                  key={rel}
+                  className="ai-pinned-chip"
+                  title={rel}
+                  onClick={() => void useDocStore.getState().openFile(rel)}
+                >
+                  {baseTitle(rel)}
+                </button>
+              ))}
+            </div>
+            <button className="ai-pinned-manage" onClick={() => setPickerOpen(true)}>
+              调整
+            </button>
+          </>
+        )}
+      </div>
+      <div className="ai-chat-toolbar">
         <button
-          className="ai-draft-btn"
           onClick={() => void useAiStore.getState().draftNote()}
           disabled={!currentNode?.notePath || streaming || draftLoading}
           title={currentNode?.notePath ? '让 AI 整篇重写这篇笔记' : '当前节点没有关联笔记'}
         >
-          {draftLoading ? '起草中…' : '起草笔记改进'}
+          {draftLoading ? '起草中…' : '起草改进'}
         </button>
         <button
-          className="ai-draft-btn ai-log-btn"
           onClick={() => void useAiStore.getState().saveChatToLog()}
           disabled={streaming || logSaving}
           title="把最近一轮问答存入当前学习范围的《学习日志.md》"
         >
-          {logSaving ? '保存中…' : '存入日志'}
+          {logSaving ? '保存中…' : '存一轮'}
         </button>
         <button
-          className="ai-draft-btn ai-log-btn"
           onClick={() => void useAiStore.getState().saveSessionToLog()}
           disabled={streaming || logSaving}
           title="把本次会话的全部问答存入《学习日志.md》"
@@ -68,6 +105,12 @@ export function ChatView(): React.JSX.Element {
         {messages.map((message, index) => (
           <div key={index} className={`ai-bubble ${message.role}`}>
             {message.content}
+            {message.role === 'assistant' && message.citations && (
+              <div className="ai-citation-summary">
+                引用 {message.citations.cited}/参考 {message.citations.total}，未引用{' '}
+                {message.citations.uncited}
+              </div>
+            )}
             {message.role === 'assistant' && message.sources && message.sources.length > 0 && (
               <div className="ai-sources">
                 {message.sources.slice(0, 6).map((rel) => (
@@ -82,6 +125,7 @@ export function ChatView(): React.JSX.Element {
                 ))}
               </div>
             )}
+            {message.role === 'assistant' && message.usage && <UsageLine usage={message.usage} />}
           </div>
         ))}
         {streaming && <div className="ai-bubble assistant">{streamingText || '思考中…'}</div>}
@@ -122,6 +166,16 @@ export function ChatView(): React.JSX.Element {
           </button>
         )}
       </div>
+      {pickerOpen && (
+        <SourcePicker
+          initial={pinnedSources}
+          onClose={() => setPickerOpen(false)}
+          onSave={(paths) => {
+            useAiStore.getState().setPinnedSources(paths)
+            setPickerOpen(false)
+          }}
+        />
+      )}
     </div>
   )
 }

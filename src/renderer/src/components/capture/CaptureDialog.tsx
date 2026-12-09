@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { formatTimestamp } from '@shared/learning-log'
 import { buildCaptureNote, captureRel, sanitizeNoteTitle } from '@shared/capture'
+import { applyTemplate, templateVars } from '@shared/template'
+import type { TemplateInfo } from '@shared/types'
 import { api } from '../../api'
 import { refreshTitles } from '../../lib/titles'
 import { useDocStore } from '../../stores/docStore'
@@ -13,6 +15,8 @@ interface Props {
 export function CaptureDialog({ onClose }: Props): React.JSX.Element {
   const [text, setText] = useState('')
   const [title, setTitle] = useState('')
+  const [templates, setTemplates] = useState<TemplateInfo[]>([])
+  const [templatePath, setTemplatePath] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -31,6 +35,19 @@ export function CaptureDialog({ onClose }: Props): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  useEffect(() => {
+    let alive = true
+    api.templates
+      .list()
+      .then((list) => {
+        if (alive) setTemplates(list)
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+
   const handleSave = async (): Promise<void> => {
     const body = text.trim()
     if (!body) {
@@ -39,28 +56,30 @@ export function CaptureDialog({ onClose }: Props): React.JSX.Element {
     }
     const finalTitle = sanitizeNoteTitle(title.trim() || body)
     const rel = captureRel('', finalTitle)
+    const timestamp = formatTimestamp()
     setSaving(true)
     setError(null)
     try {
-      const exists = await api.file
-        .read(rel)
-        .then(() => true)
-        .catch(() => false)
-      if (exists) {
-        setError('同名笔记已存在，请修改标题')
-        return
+      let note = buildCaptureNote(finalTitle, body, timestamp)
+      if (templatePath) {
+        const template = templates.find((item) => item.path === templatePath)
+        if (template) {
+          const data = await api.file.read(template.path)
+          const skeleton = applyTemplate(data.content, templateVars(finalTitle)).replace(
+            /\s+$/,
+            ''
+          )
+          note = `${skeleton}\n\n> 摘录时间：${timestamp}\n\n${body}\n`
+        }
       }
-      const result = await api.file.write(rel, buildCaptureNote(finalTitle, body, formatTimestamp()), null)
-      if (result.status !== 'ok') {
-        setError('保存失败，请重试')
-        return
-      }
+      await api.file.create(rel, note)
       void useVaultStore.getState().refreshTree()
       void refreshTitles()
       await useDocStore.getState().openFile(rel)
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      const message = err instanceof Error ? err.message : String(err)
+      setError(message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
     } finally {
       setSaving(false)
     }
@@ -76,6 +95,21 @@ export function CaptureDialog({ onClose }: Props): React.JSX.Element {
           value={title}
           onChange={(event) => setTitle(event.target.value)}
         />
+        <select
+          className="ai-input"
+          value={templatePath}
+          onChange={(event) => setTemplatePath(event.target.value)}
+        >
+          <option value="">不使用模板</option>
+          {templates.map((template) => (
+            <option key={template.path} value={template.path}>
+              {template.name}
+            </option>
+          ))}
+        </select>
+        {templates.length === 0 && (
+          <div className="op-hint">在「模板」文件夹放入 .md 后，可在这里选择骨架。</div>
+        )}
         <textarea
           className="ai-input ai-textarea"
           rows={8}

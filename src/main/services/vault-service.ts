@@ -44,9 +44,7 @@ async function scanDir(dir: string, root: string): Promise<TreeNode[]> {
     const abs = path.join(dir, entry.name)
     if (entry.isDirectory()) {
       const children = await scanDir(abs, root)
-      if (children.length > 0) {
-        dirs.push({ type: 'dir', name: entry.name, path: toRelPath(root, abs), children })
-      }
+      dirs.push({ type: 'dir', name: entry.name, path: toRelPath(root, abs), children })
     } else if (entry.isFile() && isMarkdown(entry.name)) {
       files.push({ type: 'file', name: entry.name, path: toRelPath(root, abs) })
     }

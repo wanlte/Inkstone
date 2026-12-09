@@ -2,7 +2,11 @@ import { useMemo } from 'react'
 import { computeWeaknesses } from '@shared/study-stats'
 import { useAiStore } from '../../stores/aiStore'
 
-export function PathView(): React.JSX.Element {
+interface Props {
+  onOpenChat: () => void
+}
+
+export function PathView({ onOpenChat }: Props): React.JSX.Element {
   const pathData = useAiStore((s) => s.pathData)
   const currentNode = useAiStore((s) => s.currentNode)
   const completed = useAiStore((s) => s.completed)
@@ -59,7 +63,10 @@ export function PathView(): React.JSX.Element {
               <div
                 key={node.id}
                 className={`ai-node ${currentNode?.id === node.id ? 'active' : ''} ${done ? 'done' : ''}`}
-                onClick={() => useAiStore.getState().selectNode(node)}
+                onClick={() => {
+                  useAiStore.getState().selectNode(node)
+                  onOpenChat()
+                }}
               >
                 <div className="ai-node-row">
                   <input

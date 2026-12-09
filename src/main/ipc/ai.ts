@@ -9,12 +9,25 @@ import type {
   AiErrorEvent,
   AiFeynmanRequest,
   AiFeynmanResult,
+  AiFileOpsApplyRequest,
+  AiFileOpsApplyResult,
+  AiFileOpsPlanRequest,
+  AiFileOpsPlanResult,
+  AiFileOpsUndoResult,
+  AiFolderLinkApplyRequest,
+  AiFolderLinkApplyResult,
+  AiFolderLinkPreview,
+  AiFolderLinkUndoInfo,
+  AiFolderLinkUndoResult,
   AiGradeRequest,
   AiLinkSuggestRequest,
   AiLinkSuggestResult,
   AiNoteDraft,
   AiQuizRequest,
   AiStatus,
+  AiSynthesizeRequest,
+  AiSynthesisResult,
+  AiUsageReport,
   LearningPath,
   QuizGrade,
   QuizQuestion
@@ -36,10 +49,23 @@ import {
   draftNoteImprovement,
   generateLearningPath,
   suggestLinks,
+  synthesizeNotes,
   type AiChatConfig
 } from '../services/ai-service'
 import { generateQuiz, gradeQuiz } from '../services/quiz-service'
 import { feynmanReview } from '../services/feynman-service'
+import {
+  applyFolderLinks,
+  folderLinkUndoInfo,
+  previewFolderLinks,
+  undoFolderLinks
+} from '../services/folder-link-service'
+import {
+  applyFileOps,
+  planFileOps,
+  undoFileOps
+} from '../services/file-ops-ai-service'
+import { getUsageReport } from '../services/usage-service'
 import { vaultService } from '../services/vault-service'
 
 const MAX_DRAFT_NOTE_CHARS = 12000
@@ -144,11 +170,13 @@ export function registerAiIpc(): void {
             requestId: request.requestId,
             delta
           } satisfies AiChunkEvent),
-        onDone: (aborted, sources) =>
+        onDone: (aborted, sources, citations, usage) =>
           sender.send(IPC.evtAiDone, {
             requestId: request.requestId,
             aborted,
-            ...(sources && sources.length > 0 ? { sources } : {})
+            ...(sources && sources.length > 0 ? { sources } : {}),
+            ...(citations ? { citations } : {}),
+            ...(usage ? { usage } : {})
           } satisfies AiDoneEvent)
       })
     } catch (err) {
@@ -197,6 +225,65 @@ export function registerAiIpc(): void {
       return feynmanReview(requireAiConfig(), request)
     }
   )
+
+  ipcMain.handle(
+    IPC.aiSynthesize,
+    (_event, request: AiSynthesizeRequest): Promise<AiSynthesisResult> => {
+      if (
+        !request ||
+        !Array.isArray(request.paths) ||
+        request.paths.length === 0 ||
+        request.paths.some((rel) => typeof rel !== 'string' || !rel.trim()) ||
+        (request.kind !== 'summary' && request.kind !== 'interview')
+      ) {
+        throw new Error('参数非法')
+      }
+      return synthesizeNotes(requireAiConfig(), request)
+    }
+  )
+
+  ipcMain.handle(IPC.aiUsageReport, (): AiUsageReport => getUsageReport(AI_MODEL))
+
+  ipcMain.handle(IPC.aiFolderLinksPreview, (_event, dir: string): Promise<AiFolderLinkPreview> => {
+    if (typeof dir !== 'string') throw new Error('参数非法')
+    return previewFolderLinks(requireAiConfig(), dir)
+  })
+
+  ipcMain.handle(
+    IPC.aiFolderLinksApply,
+    (_event, request: AiFolderLinkApplyRequest): Promise<AiFolderLinkApplyResult> => {
+      if (!request || !Array.isArray(request.items)) throw new Error('参数非法')
+      return applyFolderLinks(request)
+    }
+  )
+
+  ipcMain.handle(IPC.aiFolderLinksUndo, (): Promise<AiFolderLinkUndoResult> => undoFolderLinks())
+
+  ipcMain.handle(IPC.aiFolderLinksUndoInfo, (): AiFolderLinkUndoInfo => folderLinkUndoInfo())
+
+  ipcMain.handle(
+    IPC.aiFileOpsPlan,
+    (_event, request: AiFileOpsPlanRequest): Promise<AiFileOpsPlanResult> => {
+      if (
+        !request ||
+        typeof request.scopeDir !== 'string' ||
+        !Array.isArray(request.messages)
+      ) {
+        throw new Error('参数非法')
+      }
+      return planFileOps(requireAiConfig(), request)
+    }
+  )
+
+  ipcMain.handle(
+    IPC.aiFileOpsApply,
+    (_event, request: AiFileOpsApplyRequest): Promise<AiFileOpsApplyResult> => {
+      if (!request || !Array.isArray(request.items)) throw new Error('参数非法')
+      return applyFileOps(request)
+    }
+  )
+
+  ipcMain.handle(IPC.aiFileOpsUndo, (): Promise<AiFileOpsUndoResult> => undoFileOps())
 
   ipcMain.handle(IPC.aiAbort, (_event, requestId: string): void => {
     abortChat(requestId)

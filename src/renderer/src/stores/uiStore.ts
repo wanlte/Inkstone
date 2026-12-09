@@ -3,7 +3,7 @@ import { create } from 'zustand'
 export type Theme = 'light' | 'dark'
 export type ViewMode = 'write' | 'split' | 'source'
 export type DrawerTab = 'backlinks' | 'links' | 'ai' | 'graph'
-export type MainView = 'editor' | 'graph'
+export type MainView = 'editor' | 'graph' | 'chat'
 
 const STORAGE_KEY = 'lkb-ui-prefs'
 

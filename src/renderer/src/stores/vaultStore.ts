@@ -1,39 +1,58 @@
 import { create } from 'zustand'
-import type { TreeNode, VaultInfo } from '@shared/types'
+import type { TreeNode, VaultInfo, VaultOpenResult, VaultRecent } from '@shared/types'
 import { api } from '../api'
 
 interface VaultState {
   info: VaultInfo | null
   tree: TreeNode[]
+  recent: VaultRecent[]
   loading: boolean
   init: () => Promise<void>
-  openVault: () => Promise<boolean>
+  openDialog: () => Promise<VaultOpenResult | null>
+  openPath: (root: string) => Promise<VaultOpenResult | null>
+  setVault: (result: VaultOpenResult) => void
+  loadRecent: () => Promise<void>
   refreshTree: () => Promise<void>
 }
 
 export const useVaultStore = create<VaultState>((set, get) => ({
   info: null,
   tree: [],
+  recent: [],
   loading: false,
 
   async init() {
     set({ loading: true })
     try {
       const info = await api.vault.current()
-      if (info) {
-        const tree = await api.vault.tree()
-        set({ info, tree })
-      }
+      const [tree, recent] = await Promise.all([
+        info ? api.vault.tree() : Promise.resolve([]),
+        api.vault.recent().catch(() => [])
+      ])
+      set({ info, tree, recent })
     } finally {
       set({ loading: false })
     }
   },
 
-  async openVault() {
-    const result = await api.vault.open()
-    if (!result) return false
+  openDialog() {
+    return api.vault.open()
+  },
+
+  openPath(root) {
+    return api.vault.openPath(root)
+  },
+
+  setVault(result) {
     set({ info: result.info, tree: result.tree })
-    return true
+  },
+
+  async loadRecent() {
+    try {
+      set({ recent: await api.vault.recent() })
+    } catch {
+      // 最近列表失败不影响当前库
+    }
   },
 
   async refreshTree() {

@@ -3,7 +3,7 @@ import type { AiChatMessage, AiCoachNode } from './types'
 
 export const HISTORY_LIMIT = 20
 
-export type ContextSource = 'current' | 'graph' | 'search' | 'scope' | 'foreign'
+export type ContextSource = 'pinned' | 'current' | 'graph' | 'search' | 'scope' | 'foreign'
 
 export interface ContextCandidate {
   rel: string
@@ -17,6 +17,7 @@ export interface RankInput {
   neighborPaths: string[]
   scopeFiles: string[]
   foreignFiles: string[]
+  pinnedPaths?: string[]
 }
 
 export function trimHistory(messages: AiChatMessage[], limit = HISTORY_LIMIT): AiChatMessage[] {
@@ -48,6 +49,7 @@ export function rankContextCandidates(input: RankInput): ContextCandidate[] {
   }
 
   push(input.currentPath, 'current')
+  for (const rel of input.pinnedPaths ?? []) push(rel, 'pinned')
   for (const rel of input.neighborPaths) push(rel, 'graph')
 
   const hits = [...input.searchHits].sort((a, b) => b.score - a.score)

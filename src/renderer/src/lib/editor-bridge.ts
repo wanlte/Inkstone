@@ -1,10 +1,17 @@
 import { EditorView } from '@codemirror/view'
 import { findUnlinkedOccurrence } from '@shared/link-mentions'
+import { applyFormatAction, type FormatAction } from '../components/editor/format-commands'
 
 let activeView: EditorView | null = null
 
 export function registerEditorView(view: EditorView | null): void {
   activeView = view
+}
+
+export function runEditorAction(action: FormatAction): boolean {
+  if (!activeView) return false
+  activeView.focus()
+  return applyFormatAction(activeView, action)
 }
 
 function focusAt(view: EditorView, pos: number): void {

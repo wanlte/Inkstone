@@ -15,7 +15,9 @@ export function splitManagedNodes(nodes: TreeNode[]): {
     }
     const split = splitManagedNodes(node.children)
     managed.push(...split.managed)
-    if (split.regular.length > 0) regular.push({ ...node, children: split.regular })
+    if (split.regular.length > 0 || node.children.length === 0) {
+      regular.push({ ...node, children: split.regular })
+    }
   }
   return { regular, managed }
 }

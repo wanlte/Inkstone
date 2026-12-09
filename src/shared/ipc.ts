@@ -7,13 +7,27 @@ import type {
   AiErrorEvent,
   AiFeynmanRequest,
   AiFeynmanResult,
+  AiFileOpsApplyRequest,
+  AiFileOpsApplyResult,
+  AiFileOpsPlanRequest,
+  AiFileOpsPlanResult,
+  AiFileOpsUndoResult,
+  AiFolderLinkApplyRequest,
+  AiFolderLinkApplyResult,
+  AiFolderLinkPreview,
+  AiFolderLinkUndoInfo,
+  AiFolderLinkUndoResult,
   AiGradeRequest,
   AiLinkSuggestRequest,
   AiLinkSuggestResult,
   AiNoteDraft,
   AiQuizRequest,
   AiStatus,
+  AiSynthesizeRequest,
+  AiSynthesisResult,
+  AiUsageReport,
   Backlink,
+  DailyReviewCandidate,
   FileChangedEvent,
   FileContent,
   IndexUpdatedEvent,
@@ -21,26 +35,44 @@ import type {
   LinkGraph,
   QuizGrade,
   QuizQuestion,
+  RelocateImpact,
+  RelocateKind,
+  RelocateResult,
   SaveResult,
   SearchHit,
+  TemplateInfo,
   TitleEntry,
   TreeNode,
   VaultInfo,
-  VaultOpenResult
+  VaultOpenResult,
+  VaultRecent,
+  VaultSession
 } from './types'
 
 export const IPC = {
   vaultCurrent: 'vault:current',
   vaultOpen: 'vault:open',
+  vaultOpenPath: 'vault:open-path',
+  vaultRecent: 'vault:recent',
+  vaultSessionGet: 'vault:session-get',
+  vaultSessionSave: 'vault:session-save',
   vaultTree: 'vault:tree',
   fileRead: 'file:read',
   fileWrite: 'file:write',
+  fileCreate: 'file:create',
+  fileMkdir: 'file:mkdir',
+  fileRename: 'file:rename',
+  fileMove: 'file:move',
+  fileTrash: 'file:trash',
+  fileRelocateImpact: 'file:relocate-impact',
+  templateList: 'template:list',
   linksBacklinks: 'links:backlinks',
   linksTitles: 'links:titles',
   linksResolve: 'links:resolve',
   linksGraph: 'links:graph',
   linksFullGraph: 'links:full-graph',
   searchQuery: 'search:query',
+  reviewDailyCandidates: 'review:daily-candidates',
   aiStatus: 'ai:status',
   aiSetKey: 'ai:set-key',
   aiConfigInfo: 'ai:config-info',
@@ -52,6 +84,15 @@ export const IPC = {
   aiGenerateQuiz: 'ai:generate-quiz',
   aiGradeQuiz: 'ai:grade-quiz',
   aiFeynman: 'ai:feynman',
+  aiSynthesize: 'ai:synthesize',
+  aiUsageReport: 'ai:usage-report',
+  aiFolderLinksPreview: 'ai:folder-links-preview',
+  aiFolderLinksApply: 'ai:folder-links-apply',
+  aiFolderLinksUndo: 'ai:folder-links-undo',
+  aiFolderLinksUndoInfo: 'ai:folder-links-undo-info',
+  aiFileOpsPlan: 'ai:file-ops-plan',
+  aiFileOpsApply: 'ai:file-ops-apply',
+  aiFileOpsUndo: 'ai:file-ops-undo',
   aiAbort: 'ai:abort',
   evtTreeChanged: 'evt:tree-changed',
   evtFileChanged: 'evt:file-changed',
@@ -65,11 +106,24 @@ export interface Api {
   vault: {
     current(): Promise<VaultInfo | null>
     open(): Promise<VaultOpenResult | null>
+    openPath(root: string): Promise<VaultOpenResult | null>
+    recent(): Promise<VaultRecent[]>
+    getSession(root: string): Promise<VaultSession | null>
+    saveSession(root: string, session: VaultSession): Promise<void>
     tree(): Promise<TreeNode[]>
   }
   file: {
     read(rel: string): Promise<FileContent>
     write(rel: string, content: string, baseMtime: number | null): Promise<SaveResult>
+    create(rel: string, content: string): Promise<FileContent>
+    mkdir(rel: string): Promise<void>
+    rename(rel: string, newName: string, updateLinks: boolean): Promise<RelocateResult>
+    move(rel: string, targetDir: string, updateLinks: boolean): Promise<RelocateResult>
+    trash(rel: string): Promise<void>
+    relocateImpact(rel: string, kind: RelocateKind): Promise<RelocateImpact>
+  }
+  templates: {
+    list(): Promise<TemplateInfo[]>
   }
   links: {
     backlinks(rel: string): Promise<Backlink[]>
@@ -80,6 +134,9 @@ export interface Api {
   }
   search: {
     query(query: string): Promise<SearchHit[]>
+  }
+  review: {
+    dailyCandidates(): Promise<DailyReviewCandidate[]>
   }
   ai: {
     status(): Promise<AiStatus>
@@ -93,6 +150,15 @@ export interface Api {
     generateQuiz(request: AiQuizRequest): Promise<QuizQuestion[]>
     gradeQuiz(request: AiGradeRequest): Promise<QuizGrade>
     feynman(request: AiFeynmanRequest): Promise<AiFeynmanResult>
+    synthesize(request: AiSynthesizeRequest): Promise<AiSynthesisResult>
+    usageReport(): Promise<AiUsageReport>
+    folderLinksPreview(dir: string): Promise<AiFolderLinkPreview>
+    folderLinksApply(request: AiFolderLinkApplyRequest): Promise<AiFolderLinkApplyResult>
+    folderLinksUndo(): Promise<AiFolderLinkUndoResult>
+    folderLinksUndoInfo(): Promise<AiFolderLinkUndoInfo>
+    fileOpsPlan(request: AiFileOpsPlanRequest): Promise<AiFileOpsPlanResult>
+    fileOpsApply(request: AiFileOpsApplyRequest): Promise<AiFileOpsApplyResult>
+    fileOpsUndo(): Promise<AiFileOpsUndoResult>
     abort(requestId: string): Promise<void>
     events: {
       onChunk(cb: (event: AiChunkEvent) => void): () => void

@@ -60,7 +60,8 @@ export async function feynmanReview(
       0,
       MAX_NOTE_CHARS
     )}\n\n我的复述：\n${request.answer}`,
-    1500
+    1500,
+    'feynman'
   )
   return parseFeynmanResult(raw)
 }

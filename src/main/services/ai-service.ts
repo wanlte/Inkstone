@@ -2,10 +2,14 @@ import path from 'node:path'
 import type {
   AiChatMessage,
   AiChatRequest,
+  AiCitationSummary,
   AiCoachNode,
   AiLinkSuggestion,
   AiLinkSuggestResult,
   AiNoteDraft,
+  AiSynthesizeRequest,
+  AiSynthesisResult,
+  AiUsage,
   LearningNode,
   LearningPath,
   LearningStage
@@ -13,12 +17,20 @@ import type {
 import { extractLinks, normalizeTarget } from '../../shared/wikilink'
 import { isManagedFile } from '../../shared/app-files'
 import { formatContextNotes, trimHistory } from '../../shared/ai-context'
-import { listMarkdownFiles, readTextFile } from '../lib/fs-utils'
+import { computeUsage } from '../../shared/ai-usage'
+import { summarizeCitations } from '../../shared/citations'
+import {
+  MAX_SYNTHESIS_CHARS,
+  MAX_SYNTHESIS_NOTES,
+  annotateSynthesis
+} from '../../shared/synthesis'
+import { listMarkdownFiles, readTextFile, resolveInsideVault } from '../lib/fs-utils'
 import { linkIndex } from './link-index'
 import { collectChatContext, readProgressDigest } from './context-service'
+import { recordAiUsage, recordRawUsage } from './usage-service'
 import { vaultService } from './vault-service'
 
-export const AI_MODEL = 'deepseek-chat'
+export const AI_MODEL = 'deepseek-flash'
 export const AI_DEFAULT_BASE_URL = 'https://api.deepseek.com'
 
 const MAX_CONTEXT_CHARS = 30000
@@ -27,6 +39,8 @@ const PATH_TIMEOUT_MS = 180000
 const MAX_LINK_NOTE_CHARS = 12000
 const MAX_LINK_CANDIDATE_CHARS = 15000
 const MAX_LINK_RELATED = 6
+const MAX_PINNED_SOURCES = 5
+const SYNTHESIS_PER_NOTE_CHARS = 4000
 
 export interface AiChatConfig {
   apiKey: string
@@ -52,25 +66,52 @@ const PATH_SYSTEM_PROMPT = `你是「本地知识库」应用里的学习教练�
 JSON 结构：
 {"title":"项目名","summary":"两句话以内概述","stages":[{"name":"阶段名","goal":"本阶段目标","nodes":[{"id":"s1n1","title":"节点标题","notePath":"笔记路径","why":"为什么现在学它（一两句）","checkQuestion":"检验问题"}]}]}`
 
+function buildQaSystemPrompt(notesText: string, pinnedSources: string[]): string {
+  const pinnedLine =
+    pinnedSources.length > 0
+      ? `\n用户固定的参考笔记（必须优先依据）：${pinnedSources.join('、')}`
+      : ''
+
+  return `你是「本地知识库」应用里的问答助手，根据下面提供的本地笔记内容，直接回答用户的问题。${pinnedLine}
+
+规则：
+- 先给结论，再给必要的解释；用简体中文，条理清晰，可以用列表或表格。
+- 回答中的关键结论尽量在句末用 [[笔记路径]] 标注来源，路径必须来自下面的笔记，不要编造。
+- 如果笔记里没有相关内容，直接说明「笔记中没有相关记录」，然后可以把回答标为「补充」，用通用知识作答，不要编造笔记里的事实。
+- 不要反问用户，除非问题本身缺少关键信息无法回答。
+
+笔记内容（按相关性挑选，可能被截断）：
+${notesText}`
+}
+
 function buildChatSystemPrompt(
   node: AiCoachNode | null,
   notesText: string,
-  progressDigest = ''
+  progressDigest = '',
+  pinnedSources: string[] = [],
+  mode: 'coach' | 'qa' = 'coach'
 ): string {
+  if (mode === 'qa') return buildQaSystemPrompt(notesText, pinnedSources)
+
   const nodeLine = node
     ? `当前学习节点：${node.title}${node.notePath ? `（笔记：${node.notePath}）` : ''}${
         node.checkQuestion ? `\n检验问题：${node.checkQuestion}` : ''
       }`
     : '当前还没有选择具体学习节点，用户可能在自由提问。'
   const progressLine = progressDigest ? `\n学习进度：${progressDigest}` : ''
+  const pinnedLine =
+    pinnedSources.length > 0
+      ? `\n用户固定的参考笔记（必须优先依据，并优先引用）：${pinnedSources.join('、')}`
+      : ''
 
   return `你是「本地知识库」应用里的学习教练，正在带用户学习一个项目。
-${nodeLine}${progressLine}
+${nodeLine}${progressLine}${pinnedLine}
 
 以下教材按与当前问题的相关性挑选（可能被截断，也可能包含学习范围外的相关笔记）。回答时优先依据这些笔记，引用时注明笔记路径；如果笔记里没有相关内容，明确说明并给出通用建议，不要编造项目事实。
 
 规则：
 - 用简体中文，简洁、分层，必要时用列表。
+- 回答中的关键结论尽量在句末用 [[笔记路径]] 标注来源，路径必须来自教材，不要编造。
 - 先回答问题或讲解概念，再用一两句话追问或检验用户的理解。
 - 当用户回答后，先指出答对/遗漏的关键点，再补充一点更深入的新知识。
 - 如果用户的理解缺口暴露出笔记缺失或表述不清，指出应该补写或修改哪篇笔记。
@@ -122,7 +163,7 @@ export async function streamChat(
   messages: OpenAiMessage[],
   onDelta: (delta: string) => void,
   signal?: AbortSignal
-): Promise<void> {
+): Promise<AiUsage | null> {
   const response = await fetch(`${config.baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
@@ -133,7 +174,8 @@ export async function streamChat(
       model: config.model,
       messages,
       stream: true,
-      temperature: 0.6
+      temperature: 0.6,
+      stream_options: { include_usage: true }
     }),
     signal
   })
@@ -147,6 +189,7 @@ export async function streamChat(
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  let usage: AiUsage | null = null
 
   while (true) {
     const { done, value } = await reader.read()
@@ -159,13 +202,15 @@ export async function streamChat(
       buffer = buffer.slice(newlineIndex + 1)
       if (line.startsWith('data:')) {
         const data = line.slice(5).trim()
-        if (data === '[DONE]') return
+        if (data === '[DONE]') return usage
         try {
           const parsed = JSON.parse(data) as {
             choices?: Array<{ delta?: { content?: string } }>
+            usage?: unknown
           }
           const delta = parsed.choices?.[0]?.delta?.content
           if (delta) onDelta(delta)
+          if (parsed.usage) usage = computeUsage(config.model, parsed.usage, new Date()) ?? usage
         } catch {
           // 忽略无法解析的保活行
         }
@@ -173,6 +218,7 @@ export async function streamChat(
       newlineIndex = buffer.indexOf('\n')
     }
   }
+  return usage
 }
 
 export function parseLearningPath(raw: string): LearningPath {
@@ -272,7 +318,9 @@ export async function generateLearningPath(
 
   const payload = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>
+    usage?: unknown
   }
+  recordRawUsage('path', config.model, payload.usage)
   const content = payload.choices?.[0]?.message?.content ?? ''
   const learningPath = parseLearningPath(content)
 
@@ -285,6 +333,154 @@ export async function generateLearningPath(
   }
 
   return learningPath
+}
+
+const SYNTHESIS_SYSTEM_PROMPT = `你是「本地知识库」应用里的综述编辑，负责把用户选中的几篇 Markdown 笔记整理成一篇新的笔记。
+
+要求：
+1. 只使用提供的笔记内容，不要编造笔记里没有的事实；笔记没有覆盖的地方可以提出待补充问题，但要说明这是补充。
+2. 用简体中文输出完整 Markdown 全文，第一行是一级标题。
+3. 除了标题、代码块和表格，每一个正文段落末尾都必须用 [[笔记路径]] 标注来源；路径必须从「可用来源」列表中原样选择。
+4. 如果某个段落是你基于通用知识补充的、没有笔记依据，必须在段末标注（未引用）。
+5. 「综述」按主题组织，给出整体脉络、关键点与待补问题；「面试卡」按问题清单组织，每题给参考答案要点和可能的追问。
+6. 只输出一个 JSON 对象，不要输出任何其他文字或 Markdown 代码块。
+
+JSON 结构：
+{"title":"笔记标题","content":"完整 Markdown 正文"}`
+
+interface SynthesisDraft {
+  title: string
+  content: string
+}
+
+export function parseSynthesis(raw: string): SynthesisDraft {
+  const text = raw.trim()
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end <= start) throw new Error('AI 返回内容不是有效 JSON，请重试')
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1))
+  } catch {
+    throw new Error('AI 返回的 JSON 解析失败，请重试')
+  }
+
+  const record = parsed as Record<string, unknown>
+  const content = typeof record.content === 'string' ? record.content.trim() : ''
+  if (!content) throw new Error('AI 没有返回有效的综述内容，请重试')
+
+  return {
+    title: typeof record.title === 'string' && record.title.trim() ? record.title.trim() : 'AI 综述',
+    content
+  }
+}
+
+export async function synthesizeNotes(
+  config: AiChatConfig,
+  request: AiSynthesizeRequest
+): Promise<AiSynthesisResult> {
+  const paths = [
+    ...new Set(
+      request.paths
+        .filter((rel) => typeof rel === 'string')
+        .map((rel) => rel.trim())
+        .filter(Boolean)
+    )
+  ]
+  if (paths.length === 0) throw new Error('请先选择要综述的笔记')
+  if (paths.length > MAX_SYNTHESIS_NOTES) {
+    throw new Error(`一次最多选择 ${MAX_SYNTHESIS_NOTES} 篇笔记`)
+  }
+
+  const root = vaultService.currentRoot
+  if (!root) throw new Error('尚未打开知识库文件夹')
+
+  const perNote = Math.min(
+    SYNTHESIS_PER_NOTE_CHARS,
+    Math.floor(MAX_SYNTHESIS_CHARS / paths.length)
+  )
+  const notes: Array<{ rel: string; content: string }> = []
+  let budget = MAX_SYNTHESIS_CHARS
+
+  for (const rel of paths) {
+    if (budget <= 0) break
+    if (isManagedFile(rel)) continue
+    let content: string
+    try {
+      content = await readTextFile(resolveInsideVault(root, rel))
+    } catch {
+      continue
+    }
+    const cap = Math.min(perNote, budget)
+    const clipped = content.slice(0, cap)
+    if (!clipped.trim()) continue
+    budget -= clipped.length
+    notes.push({
+      rel,
+      content: clipped.length < content.length ? `${clipped}\n…（已截断）` : clipped
+    })
+  }
+
+  if (notes.length === 0) throw new Error('选中的笔记无法读取，请重新选择')
+
+  const kindLabel = request.kind === 'interview' ? '面试卡' : '综述'
+  const query = typeof request.query === 'string' ? request.query.trim().slice(0, 200) : ''
+  const sourceList = notes.map((note) => `- ${note.rel}`).join('\n')
+  const userContent = `任务：生成${kindLabel}
+搜索词：${query || '（无）'}
+
+可用来源（引用时路径必须与列表完全一致）：
+${sourceList}
+
+教材：
+${formatContextNotes(notes)}`
+
+  const response = await fetch(`${config.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${config.apiKey}`
+    },
+    body: JSON.stringify({
+      model: config.model,
+      messages: [
+        { role: 'system', content: SYNTHESIS_SYSTEM_PROMPT },
+        { role: 'user', content: userContent }
+      ] satisfies OpenAiMessage[],
+      stream: false,
+      temperature: 0.3,
+      max_tokens: 8000,
+      response_format: { type: 'json_object' }
+    }),
+    signal: AbortSignal.timeout(PATH_TIMEOUT_MS)
+  })
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => '')
+    const apiMessage = extractApiError(text)
+    throw new Error(`DeepSeek 请求失败（${response.status}）：${apiMessage || text.slice(0, 200)}`)
+  }
+
+  const payload = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>
+    usage?: unknown
+  }
+  const usage = recordRawUsage('synthesis', config.model, payload.usage)
+  const draft = parseSynthesis(payload.choices?.[0]?.message?.content ?? '')
+  const annotation = annotateSynthesis(
+    draft.content,
+    notes.map((note) => note.rel)
+  )
+
+  return {
+    title: draft.title,
+    content: annotation.content,
+    citedSources: annotation.citedSources,
+    uncitedParagraphs: annotation.uncitedParagraphs,
+    noteCount: notes.length,
+    ...(usage ? { usage } : {})
+  }
 }
 
 const DRAFT_SYSTEM_PROMPT = `你是「本地知识库」应用里的学习教练，负责改进用户的 Markdown 笔记。
@@ -354,7 +550,9 @@ export async function draftNoteImprovement(
 
   const payload = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>
+    usage?: unknown
   }
+  recordRawUsage('draft', config.model, payload.usage)
   return parseNoteDraft(payload.choices?.[0]?.message?.content ?? '')
 }
 
@@ -495,7 +693,9 @@ export async function suggestLinks(
 
   const payload = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>
+    usage?: unknown
   }
+  recordRawUsage('link-suggest', config.model, payload.usage)
   const related = parseLinkSuggestions(
     payload.choices?.[0]?.message?.content ?? '',
     new Set(candidates.map((candidate) => candidate.rel)),
@@ -513,7 +713,12 @@ export function abortChat(requestId: string): void {
 
 export interface ChatCoachCallbacks {
   onChunk: (delta: string) => void
-  onDone: (aborted: boolean, sources?: string[]) => void
+  onDone: (
+    aborted: boolean,
+    sources?: string[],
+    citations?: AiCitationSummary,
+    usage?: AiUsage
+  ) => void
 }
 
 export async function chatWithCoach(
@@ -521,12 +726,32 @@ export async function chatWithCoach(
   request: AiChatRequest,
   callbacks: ChatCoachCallbacks
 ): Promise<void> {
+  const pinnedSources = [
+    ...new Set(
+      (request.pinnedSources ?? [])
+        .filter((rel) => typeof rel === 'string')
+        .map((rel) => rel.trim())
+        .filter(Boolean)
+    )
+  ].slice(0, MAX_PINNED_SOURCES)
   const latestUser =
     [...request.messages].reverse().find((message) => message.role === 'user')?.content ?? ''
-  const notes = await collectChatContext(request.scopeDir, request.node, latestUser)
+  const notes = await collectChatContext(
+    request.scopeDir,
+    request.node,
+    latestUser,
+    pinnedSources
+  )
   const sourcePaths = notes.map((note) => note.rel)
-  const progressDigest = await readProgressDigest()
-  const system = buildChatSystemPrompt(request.node, formatContextNotes(notes), progressDigest)
+  const mode = request.mode ?? 'coach'
+  const progressDigest = mode === 'qa' ? '' : await readProgressDigest()
+  const system = buildChatSystemPrompt(
+    request.node,
+    formatContextNotes(notes),
+    progressDigest,
+    pinnedSources,
+    mode
+  )
   const messages: OpenAiMessage[] = [
     { role: 'system', content: system },
     ...trimHistory(request.messages).map((message: AiChatMessage) => ({
@@ -537,13 +762,27 @@ export async function chatWithCoach(
 
   const controller = new AbortController()
   controllers.set(request.requestId, controller)
+  let answer = ''
 
   try {
-    await streamChat(config, messages, callbacks.onChunk, controller.signal)
-    callbacks.onDone(false, sourcePaths)
+    const streamed = await streamChat(
+      config,
+      messages,
+      (delta) => {
+        answer += delta
+        callbacks.onChunk(delta)
+      },
+      controller.signal
+    )
+    const usage = streamed ? recordAiUsage('chat', config.model, streamed) : undefined
+    const citations =
+      pinnedSources.length > 0 ? summarizeCitations(answer, pinnedSources).summary : undefined
+    callbacks.onDone(false, sourcePaths, citations, usage)
   } catch (err) {
     if (controller.signal.aborted) {
-      callbacks.onDone(true, sourcePaths)
+      const citations =
+        pinnedSources.length > 0 ? summarizeCitations(answer, pinnedSources).summary : undefined
+      callbacks.onDone(true, sourcePaths, citations)
       return
     }
     throw err

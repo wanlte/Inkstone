@@ -12,11 +12,26 @@ const api: Api = {
   vault: {
     current: () => ipcRenderer.invoke(IPC.vaultCurrent),
     open: () => ipcRenderer.invoke(IPC.vaultOpen),
+    openPath: (root) => ipcRenderer.invoke(IPC.vaultOpenPath, root),
+    recent: () => ipcRenderer.invoke(IPC.vaultRecent),
+    getSession: (root) => ipcRenderer.invoke(IPC.vaultSessionGet, root),
+    saveSession: (root, session) => ipcRenderer.invoke(IPC.vaultSessionSave, root, session),
     tree: () => ipcRenderer.invoke(IPC.vaultTree)
   },
   file: {
     read: (rel) => ipcRenderer.invoke(IPC.fileRead, rel),
-    write: (rel, content, baseMtime) => ipcRenderer.invoke(IPC.fileWrite, rel, content, baseMtime)
+    write: (rel, content, baseMtime) => ipcRenderer.invoke(IPC.fileWrite, rel, content, baseMtime),
+    create: (rel, content) => ipcRenderer.invoke(IPC.fileCreate, rel, content),
+    mkdir: (rel) => ipcRenderer.invoke(IPC.fileMkdir, rel),
+    rename: (rel, newName, updateLinks) =>
+      ipcRenderer.invoke(IPC.fileRename, rel, newName, updateLinks),
+    move: (rel, targetDir, updateLinks) =>
+      ipcRenderer.invoke(IPC.fileMove, rel, targetDir, updateLinks),
+    trash: (rel) => ipcRenderer.invoke(IPC.fileTrash, rel),
+    relocateImpact: (rel, kind) => ipcRenderer.invoke(IPC.fileRelocateImpact, rel, kind)
+  },
+  templates: {
+    list: () => ipcRenderer.invoke(IPC.templateList)
   },
   links: {
     backlinks: (rel) => ipcRenderer.invoke(IPC.linksBacklinks, rel),
@@ -27,6 +42,9 @@ const api: Api = {
   },
   search: {
     query: (query) => ipcRenderer.invoke(IPC.searchQuery, query)
+  },
+  review: {
+    dailyCandidates: () => ipcRenderer.invoke(IPC.reviewDailyCandidates)
   },
   ai: {
     status: () => ipcRenderer.invoke(IPC.aiStatus),
@@ -40,6 +58,15 @@ const api: Api = {
     generateQuiz: (request) => ipcRenderer.invoke(IPC.aiGenerateQuiz, request),
     gradeQuiz: (request) => ipcRenderer.invoke(IPC.aiGradeQuiz, request),
     feynman: (request) => ipcRenderer.invoke(IPC.aiFeynman, request),
+    synthesize: (request) => ipcRenderer.invoke(IPC.aiSynthesize, request),
+    usageReport: () => ipcRenderer.invoke(IPC.aiUsageReport),
+    folderLinksPreview: (dir) => ipcRenderer.invoke(IPC.aiFolderLinksPreview, dir),
+    folderLinksApply: (request) => ipcRenderer.invoke(IPC.aiFolderLinksApply, request),
+    folderLinksUndo: () => ipcRenderer.invoke(IPC.aiFolderLinksUndo),
+    folderLinksUndoInfo: () => ipcRenderer.invoke(IPC.aiFolderLinksUndoInfo),
+    fileOpsPlan: (request) => ipcRenderer.invoke(IPC.aiFileOpsPlan, request),
+    fileOpsApply: (request) => ipcRenderer.invoke(IPC.aiFileOpsApply, request),
+    fileOpsUndo: () => ipcRenderer.invoke(IPC.aiFileOpsUndo),
     abort: (requestId) => ipcRenderer.invoke(IPC.aiAbort, requestId),
     events: {
       onChunk: (cb) => {

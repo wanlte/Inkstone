@@ -1,12 +1,14 @@
 import type {
   AiGradeRequest,
   AiQuizRequest,
+  AiUsageKind,
   QuizGrade,
   QuizQuestion,
   QuizVerdict
 } from '../../shared/types'
 import { extractApiError, type AiChatConfig } from './ai-service'
 import { collectChatContext } from './context-service'
+import { recordRawUsage } from './usage-service'
 import { formatContextNotes } from '../../shared/ai-context'
 
 const REQUEST_TIMEOUT_MS = 180000
@@ -40,7 +42,8 @@ export async function callJson(
   config: AiChatConfig,
   system: string,
   user: string,
-  maxTokens: number
+  maxTokens: number,
+  kind: AiUsageKind
 ): Promise<string> {
   const response = await fetch(`${config.baseUrl}/chat/completions`, {
     method: 'POST',
@@ -70,7 +73,9 @@ export async function callJson(
 
   const payload = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>
+    usage?: unknown
   }
+  recordRawUsage(kind, config.model, payload.usage)
   return payload.choices?.[0]?.message?.content ?? ''
 }
 
@@ -165,7 +170,8 @@ export async function generateQuiz(
     config,
     QUIZ_SYSTEM_PROMPT,
     `学习节点：${request.node.title}\n\n教材：\n${formatContextNotes(notes)}`,
-    2000
+    2000,
+    'quiz'
   )
   return parseQuizQuestions(raw)
 }
@@ -178,7 +184,8 @@ export async function gradeQuiz(
     config,
     GRADE_SYSTEM_PROMPT,
     `学习节点：${request.nodeTitle || '（未命名）'}\n\n问题：${request.question}\n\n参考答案：${request.referenceAnswer}\n\n学生作答：${request.answer}`,
-    800
+    800,
+    'grade'
   )
   return parseQuizGrade(raw)
 }

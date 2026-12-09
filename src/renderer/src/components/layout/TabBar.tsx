@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { useDocStore } from '../../stores/docStore'
 import { useUiStore, type ViewMode } from '../../stores/uiStore'
 
@@ -17,8 +18,31 @@ export function TabBar(): React.JSX.Element | null {
   const active = useDocStore((s) => s.path)
   const viewMode = useUiStore((s) => s.viewMode)
   const setViewMode = useUiStore((s) => s.setViewMode)
+  const [modeOpen, setModeOpen] = useState(false)
+  const modeRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!modeOpen) return
+    const onMouseDown = (event: MouseEvent): void => {
+      if (modeRef.current && !modeRef.current.contains(event.target as Node)) setModeOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setModeOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [modeOpen])
 
   if (tabs.length === 0) return null
+
+  const currentMode = MODES.find((mode) => mode.value === viewMode) ?? MODES[0]
 
   return (
     <div className="tabbar">
@@ -61,16 +85,33 @@ export function TabBar(): React.JSX.Element | null {
           )
         })}
       </div>
-      <div className="mode-switch">
-        {MODES.map((mode) => (
-          <button
-            key={mode.value}
-            className={viewMode === mode.value ? 'active' : ''}
-            onClick={() => setViewMode(mode.value)}
-          >
-            {mode.label}
-          </button>
-        ))}
+      <div className="mode-menu" ref={modeRef}>
+        <button
+          className={`mode-menu-btn ${modeOpen ? 'active' : ''}`}
+          title="切换视图模式"
+          onClick={() => setModeOpen((open) => !open)}
+        >
+          {currentMode.label}
+          <span className="mode-caret">▾</span>
+        </button>
+        {modeOpen && (
+          <div className="mode-menu-list" role="menu">
+            {MODES.map((mode) => (
+              <button
+                key={mode.value}
+                role="menuitemradio"
+                aria-checked={viewMode === mode.value}
+                className={viewMode === mode.value ? 'active' : ''}
+                onClick={() => {
+                  setViewMode(mode.value)
+                  setModeOpen(false)
+                }}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )

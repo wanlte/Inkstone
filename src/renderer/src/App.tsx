@@ -6,12 +6,21 @@ import { TabBar } from './components/layout/TabBar'
 import { StatusBar } from './components/layout/StatusBar'
 import { RightDrawer } from './components/layout/RightDrawer'
 import { GraphView } from './components/graph/GraphView'
+import { ChatPage } from './components/chat/ChatPage'
 import { PreviewPane } from './components/preview/PreviewPane'
 import { QuickSwitcher } from './components/quick-open/QuickSwitcher'
 import { CaptureDialog } from './components/capture/CaptureDialog'
 import { SearchPanel } from './components/search/SearchPanel'
 import { refreshTitles } from './lib/titles'
+import {
+  cancelVaultSwitch,
+  prepareVaultSwitch,
+  restoreVaultSession,
+  startVaultSessionSync,
+  switchVault
+} from './lib/vault-session'
 import { useAiStore } from './stores/aiStore'
+import { useChatPageStore } from './stores/chatPageStore'
 import { useDocStore } from './stores/docStore'
 import { useUiStore } from './stores/uiStore'
 import { useVaultStore } from './stores/vaultStore'
@@ -21,6 +30,7 @@ type SideTab = 'files' | 'search'
 export default function App(): React.JSX.Element {
   const info = useVaultStore((s) => s.info)
   const tree = useVaultStore((s) => s.tree)
+  const recent = useVaultStore((s) => s.recent)
   const loading = useVaultStore((s) => s.loading)
   const status = useDocStore((s) => s.status)
   const lastError = useDocStore((s) => s.lastError)
@@ -32,7 +42,15 @@ export default function App(): React.JSX.Element {
   const [captureOpen, setCaptureOpen] = useState(false)
 
   useEffect(() => {
-    void useVaultStore.getState().init().then(() => refreshTitles())
+    startVaultSessionSync()
+    void useVaultStore
+      .getState()
+      .init()
+      .then(async () => {
+        const current = useVaultStore.getState().info
+        if (current) await restoreVaultSession(current.root)
+        void refreshTitles()
+      })
     const offTree = window.api.events.onTreeChanged(() => {
       void useVaultStore.getState().refreshTree()
       void refreshTitles()
@@ -43,18 +61,24 @@ export default function App(): React.JSX.Element {
     const offIndex = window.api.events.onIndexUpdated(() => {
       useDocStore.setState((state) => ({ indexRev: state.indexRev + 1 }))
     })
-    const offAiChunk = window.api.ai.events.onChunk((event) =>
+    const offAiChunk = window.api.ai.events.onChunk((event) => {
       useAiStore.getState().handleChunk(event)
-    )
-    const offAiDone = window.api.ai.events.onDone((event) => useAiStore.getState().handleDone(event))
-    const offAiError = window.api.ai.events.onError((event) =>
+      useChatPageStore.getState().handleChunk(event)
+    })
+    const offAiDone = window.api.ai.events.onDone((event) => {
+      useAiStore.getState().handleDone(event)
+      useChatPageStore.getState().handleDone(event)
+    })
+    const offAiError = window.api.ai.events.onError((event) => {
       useAiStore.getState().handleError(event)
-    )
+      useChatPageStore.getState().handleError(event)
+    })
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         if (document.querySelector('.quick-open-mask')) return
         if (useUiStore.getState().drawerTab) return
-        if (useUiStore.getState().mainView === 'graph') {
+        const view = useUiStore.getState().mainView
+        if (view === 'graph' || view === 'chat') {
           event.preventDefault()
           useUiStore.getState().setMainView('editor')
         }
@@ -102,11 +126,25 @@ export default function App(): React.JSX.Element {
   }, [])
 
   const handleOpenVault = async (): Promise<void> => {
-    const opened = await useVaultStore.getState().openVault()
-    if (opened) {
-      useDocStore.getState().closeFile()
-      void refreshTitles()
+    if (!(await prepareVaultSwitch())) return
+    const result = await useVaultStore.getState().openDialog()
+    if (!result) {
+      cancelVaultSwitch()
+      return
     }
+    await switchVault(result)
+  }
+
+  const handleOpenRecent = async (root: string): Promise<void> => {
+    if (root === useVaultStore.getState().info?.root) return
+    if (!(await prepareVaultSwitch())) return
+    const result = await useVaultStore.getState().openPath(root)
+    if (!result) {
+      cancelVaultSwitch()
+      useDocStore.setState({ lastError: '无法打开该知识库文件夹' })
+      return
+    }
+    await switchVault(result)
   }
 
   const handleWorkspaceMouseDown = (event: React.MouseEvent<HTMLDivElement>): void => {
@@ -119,7 +157,9 @@ export default function App(): React.JSX.Element {
     <div className="app">
       <TopBar
         info={info}
+        recent={recent}
         onOpenVault={() => void handleOpenVault()}
+        onOpenRecent={(root) => void handleOpenRecent(root)}
         onOpenQuickOpen={() => setQuickOpen(true)}
       />
       <TabBar />
@@ -192,6 +232,8 @@ export default function App(): React.JSX.Element {
           <div className="editor-column">
             {mainView === 'graph' ? (
               <GraphView />
+            ) : mainView === 'chat' ? (
+              <ChatPage />
             ) : (
               <div className="panes">
                 <EditorPane />

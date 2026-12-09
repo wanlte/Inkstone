@@ -1,0 +1,284 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import MarkdownIt from 'markdown-it'
+import type { ChatScope } from '../../stores/chatPageStore'
+import { baseTitle, dirOf, useChatPageStore } from '../../stores/chatPageStore'
+import { useAiStore } from '../../stores/aiStore'
+import { useDocStore } from '../../stores/docStore'
+import { useUiStore } from '../../stores/uiStore'
+import { totalsText } from '../../lib/usage-format'
+import { UsageLine } from '../ai/UsageLine'
+import { AiFileOpsCard } from './AiFileOpsCard'
+
+const md = new MarkdownIt({ html: false, linkify: false, breaks: true })
+
+const SCOPES: { value: ChatScope; label: string }[] = [
+  { value: 'note', label: '当前笔记' },
+  { value: 'folder', label: '当前文件夹' },
+  { value: 'vault', label: '全库' }
+]
+
+const EXAMPLES: Record<ChatScope, string[]> = {
+  note: [
+    '这篇笔记的核心结论是什么？',
+    '文中哪些概念还没有解释清楚？',
+    '用三个问题检验我是否理解了这篇笔记'
+  ],
+  folder: [
+    '这个文件夹里的内容可以分成哪几个主题？',
+    '哪些笔记之间应该建立链接？为什么？',
+    '给我一条从基础到进阶的学习顺序'
+  ],
+  vault: [
+    '总结整个知识库的结构和主题分布',
+    '找出内容重复或可能矛盾的笔记',
+    '关于某个概念，全库里有哪些相关记录？'
+  ]
+}
+
+export function ChatPage(): React.JSX.Element {
+  const scope = useChatPageStore((s) => s.scope)
+  const messages = useChatPageStore((s) => s.messages)
+  const streamingText = useChatPageStore((s) => s.streamingText)
+  const streaming = useChatPageStore((s) => s.streaming)
+  const planning = useChatPageStore((s) => s.planning)
+  const allowFileOps = useChatPageStore((s) => s.allowFileOps)
+  const error = useChatPageStore((s) => s.error)
+  const usage = useChatPageStore((s) => s.usage)
+  const activePath = useDocStore((s) => s.path)
+  const scopeDir = useAiStore((s) => s.scopeDir)
+  const hasKey = useAiStore((s) => s.status?.hasKey ?? null)
+  const [text, setText] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    void useChatPageStore.getState().loadUsage()
+    void useAiStore.getState().init()
+  }, [])
+
+  useEffect(() => {
+    const el = listRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [messages, streamingText])
+
+  const folderDir = activePath ? dirOf(activePath) : scopeDir
+  const scopeHint =
+    scope === 'note'
+      ? activePath
+        ? activePath
+        : '当前没有打开笔记'
+      : scope === 'folder'
+        ? folderDir || '知识库根目录'
+        : '全部笔记'
+
+  const htmlCache = useMemo(
+    () => messages.map((message) => (message.role === 'assistant' ? md.render(message.content) : '')),
+    [messages]
+  )
+
+  const send = async (): Promise<void> => {
+    const value = text.trim()
+    if (!value) return
+    setText('')
+    await useChatPageStore.getState().send(value)
+  }
+
+  const fillExample = (example: string): void => {
+    setText(example)
+    inputRef.current?.focus()
+  }
+
+  return (
+    <div className="chat-page">
+      <div className="chat-page-head">
+        <div className="chat-page-title-row">
+          <span className="chat-page-title">AI 对话</span>
+          <div className="chat-scope-switch">
+            {SCOPES.map((item) => (
+              <button
+                key={item.value}
+                className={scope === item.value ? 'active' : ''}
+                disabled={item.value === 'note' && !activePath && scope !== 'note'}
+                onClick={() => useChatPageStore.getState().setScope(item.value)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <span className="spacer" />
+          {messages.length > 0 && (
+            <button
+              className="chat-clear-btn"
+              onClick={() => useChatPageStore.getState().clear()}
+              disabled={streaming}
+            >
+              清空对话
+            </button>
+          )}
+        </div>
+        <div className="chat-page-meta">
+          <span className="chat-scope-hint" title={scopeHint}>
+            {scope === 'note' ? '笔记：' : scope === 'folder' ? '文件夹：' : '范围：'}
+            {scopeHint}
+          </span>
+          {usage && (
+            <>
+              <span className="chat-usage-item">今日 {totalsText(usage.today)}</span>
+              <span className="chat-usage-item">本月 {totalsText(usage.month)}</span>
+              <span className={`chat-price-badge ${usage.peakNow ? 'peak' : ''}`}>
+                {usage.peakNow ? '当前高峰计价' : '当前低谷计价'}
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="chat-page-messages" ref={listRef}>
+        {messages.length === 0 && !streaming && (
+          <div className="chat-page-empty">
+            <div className="chat-page-empty-title">
+              {scope === 'note'
+                ? activePath
+                  ? `围绕《${baseTitle(activePath)}》提问`
+                  : '先打开一篇笔记，再开始提问'
+                : scope === 'folder'
+                  ? `围绕「${folderDir || '知识库根目录'}」提问`
+                  : '围绕整个知识库提问'}
+            </div>
+            <div className="chat-page-empty-sub">
+              回答只依据本地笔记内容，并在句末用 [[路径]] 标注来源；笔记里没有的内容会明确说明。
+            </div>
+            <div className="chat-example-list">
+              {EXAMPLES[scope].map((example) => (
+                <button key={example} className="chat-example" onClick={() => fillExample(example)}>
+                  {example}
+                </button>
+              ))}
+            </div>
+            {hasKey === false && (
+              <button
+                className="chat-config-btn"
+                onClick={() => useUiStore.getState().setDrawerTab('ai')}
+              >
+                配置 DeepSeek API Key
+              </button>
+            )}
+          </div>
+        )}
+        {messages.map((message, index) => (
+          <div key={index} className={`chat-msg ${message.role}`}>
+            <div className="chat-msg-role">{message.role === 'user' ? '我' : 'AI'}</div>
+            <div className="chat-msg-bubble">
+              {message.role === 'assistant' ? (
+                <article
+                  className="markdown-body chat-md"
+                  dangerouslySetInnerHTML={{ __html: htmlCache[index] ?? '' }}
+                />
+              ) : (
+                <div className="chat-user-text">{message.content}</div>
+              )}
+              {message.role === 'assistant' && message.citations && (
+                <div className="ai-citation-summary">
+                  引用 {message.citations.cited}/参考 {message.citations.total}，未引用{' '}
+                  {message.citations.uncited}
+                </div>
+              )}
+              {message.role === 'assistant' && message.sources && message.sources.length > 0 && (
+                <div className="ai-sources">
+                  {message.sources.slice(0, 8).map((rel) => (
+                    <button
+                      key={rel}
+                      className="ai-source-chip"
+                      title={rel}
+                      onClick={() => void useDocStore.getState().openFile(rel)}
+                    >
+                      {rel.slice(rel.lastIndexOf('/') + 1).replace(/\.md$/i, '')}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {message.role === 'assistant' && message.fileOps && message.fileOps.length > 0 && (
+                <AiFileOpsCard ops={message.fileOps} />
+              )}
+              {message.role === 'assistant' && message.usage && <UsageLine usage={message.usage} />}
+            </div>
+          </div>
+        ))}
+        {streaming && (
+          <div className="chat-msg assistant">
+            <div className="chat-msg-role">AI</div>
+            <div className="chat-msg-bubble">
+              {streamingText ? (
+                <article
+                  className="markdown-body chat-md"
+                  dangerouslySetInnerHTML={{ __html: md.render(streamingText) }}
+                />
+              ) : (
+                <div className="chat-thinking">正在检索相关笔记并生成回答…</div>
+              )}
+            </div>
+          </div>
+        )}
+        {planning && (
+          <div className="chat-msg assistant">
+            <div className="chat-msg-role">AI</div>
+            <div className="chat-msg-bubble">
+              <div className="chat-thinking">正在规划文件改动并准备预览，可能需要几十秒…</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {error && <div className="chat-page-error">{error}</div>}
+
+      <div className="chat-page-input">
+        <textarea
+          ref={inputRef}
+          rows={3}
+          placeholder={
+            scope === 'note' && !activePath
+              ? '先打开一篇笔记，或切换问答范围'
+              : allowFileOps
+                ? '描述要新建、修改、追加或移动的笔记，Enter 发送，Shift+Enter 换行'
+                : '对当前范围提问，Enter 发送，Shift+Enter 换行'
+          }
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          disabled={(scope === 'note' && !activePath) || planning}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault()
+              void send()
+            }
+          }}
+        />
+        <div className="chat-page-input-actions">
+          <label
+            className={`chat-fileops-toggle${allowFileOps ? ' on' : ''}`}
+            title="开启后 AI 只给出文件改动预览，勾选确认后才会写入磁盘"
+          >
+            <input
+              type="checkbox"
+              checked={allowFileOps}
+              disabled={streaming || planning}
+              onChange={(event) => useChatPageStore.getState().setAllowFileOps(event.target.checked)}
+            />
+            允许改文件
+          </label>
+          <span className="chat-input-hint">
+            {allowFileOps
+              ? 'AI 会先给出改动预览，确认后才写入磁盘，可整批撤销'
+              : '回答会引用具体笔记路径，可点击来源打开检查'}
+          </span>
+          {streaming ? (
+            <button onClick={() => useChatPageStore.getState().stop()}>停止</button>
+          ) : (
+            <button onClick={() => void send()} disabled={!text.trim() || planning}>
+              {planning ? '规划中…' : '发送'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

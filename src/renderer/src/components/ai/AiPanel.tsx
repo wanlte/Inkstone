@@ -6,13 +6,20 @@ import { ChatView } from './ChatView'
 import { FeynmanView } from './FeynmanView'
 import { PathView } from './PathView'
 import { QuizView } from './QuizView'
-import { ReviewBar } from './ReviewBar'
 import { TodayPanel } from './TodayPanel'
 
 interface DirOption {
   path: string
   label: string
 }
+
+type StudyTab = 'today' | 'path' | 'chat'
+
+const STUDY_TABS: { value: StudyTab; label: string }[] = [
+  { value: 'today', label: '今日' },
+  { value: 'path', label: '路径' },
+  { value: 'chat', label: '对话' }
+]
 
 function collectDirs(nodes: TreeNode[], prefix: string): DirOption[] {
   const dirs: DirOption[] = []
@@ -38,20 +45,28 @@ function keySourceHint(source: AiKeySource | null, info: AiConfigInfo | null): s
   return null
 }
 
+function panelTitle(tab: StudyTab): string {
+  return STUDY_TABS.find((item) => item.value === tab)?.label ?? ''
+}
+
 export function AiPanel(): React.JSX.Element {
   const status = useAiStore((s) => s.status)
   const configInfo = useAiStore((s) => s.configInfo)
   const scopeDir = useAiStore((s) => s.scopeDir)
   const pathLoading = useAiStore((s) => s.pathLoading)
   const pathError = useAiStore((s) => s.pathError)
-  const streaming = useAiStore((s) => s.streaming)
   const pathData = useAiStore((s) => s.pathData)
   const restorable = useAiStore((s) => s.restorable)
   const progressError = useAiStore((s) => s.progressError)
   const quiz = useAiStore((s) => s.quiz)
   const feynman = useAiStore((s) => s.feynman)
+  const reviewDue = useAiStore((s) => s.reviewDue)
+  const currentNode = useAiStore((s) => s.currentNode)
   const tree = useVaultStore((s) => s.tree)
-  const [editingKey, setEditingKey] = useState(false)
+  const [tab, setTab] = useState<StudyTab>(() =>
+    useAiStore.getState().currentNode ? 'chat' : 'today'
+  )
+  const [keyPanelOpen, setKeyPanelOpen] = useState(false)
   const [keyInput, setKeyInput] = useState('')
   const [saveError, setSaveError] = useState<string | null>(null)
 
@@ -62,8 +77,13 @@ export function AiPanel(): React.JSX.Element {
     void useAiStore.getState().loadLogStats()
   }, [])
 
+  useEffect(() => {
+    if (quiz || feynman) setTab('chat')
+  }, [quiz, feynman])
+
   const dirOptions = useMemo(() => [{ path: '', label: '根目录' }, ...collectDirs(tree, '')], [tree])
-  const needsKey = !status?.hasKey || editingKey
+  const hasKey = Boolean(status?.hasKey)
+  const showKeyBox = status !== null && (!hasKey || keyPanelOpen)
   const statusHint = keySourceHint(status?.keySource ?? null, configInfo)
 
   const handleSaveKey = async (): Promise<void> => {
@@ -72,93 +92,165 @@ export function AiPanel(): React.JSX.Element {
     try {
       await useAiStore.getState().saveKey(key)
       setKeyInput('')
-      setEditingKey(false)
+      setKeyPanelOpen(false)
       setSaveError(null)
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : String(err))
     }
   }
 
+  const openNodeChat = (): void => setTab('chat')
+
   return (
     <div className="ai-panel">
-      {needsKey ? (
-        <div className="ai-key-box">
-          <div className="ai-key-title">配置 DeepSeek API Key</div>
-          <input
-            className="ai-input"
-            type="password"
-            placeholder="sk-…"
-            value={keyInput}
-            onChange={(event) => setKeyInput(event.target.value)}
-          />
-          <div className="ai-key-actions">
-            <button onClick={() => void handleSaveKey()} disabled={!keyInput.trim()}>
-              保存
-            </button>
-            {status?.hasKey && (
-              <button
-                onClick={() => {
-                  setEditingKey(false)
-                  setKeyInput('')
-                }}
-              >
-                取消
-              </button>
-            )}
-            <button onClick={() => void useAiStore.getState().openConfig()}>配置文件</button>
-          </div>
-          <div className="ai-hint">
-            Key 只保存在本机用户配置中，不写入知识库，也不会暴露给页面脚本。也可以直接编辑{' '}
-            {configInfo?.configPath ?? 'config.json'}，或在项目根目录 .env 写入 DEEPSEEK_API_KEY。
-          </div>
-          {saveError && <div className="ai-error">{saveError}</div>}
-        </div>
-      ) : (
-        <>
-          <div className="ai-key-row">
-            <span>DeepSeek：已配置（{status?.model}）</span>
-            <button onClick={() => setEditingKey(true)}>更换</button>
-            <button onClick={() => void useAiStore.getState().clearKey()}>清除</button>
-            <button onClick={() => void useAiStore.getState().openConfig()}>配置文件</button>
-          </div>
-          {statusHint && <div className="ai-hint">{statusHint}</div>}
-        </>
-      )}
-
-      <div className="ai-scope-row">
-        <select
-          className="ai-select"
-          value={scopeDir}
-          onChange={(event) => useAiStore.getState().setScope(event.target.value)}
-        >
-          {dirOptions.map((option) => (
-            <option key={option.path} value={option.path}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <button
-          onClick={() => void useAiStore.getState().generatePath()}
-          disabled={!status?.hasKey || pathLoading || streaming}
-        >
-          {pathLoading ? '生成中…' : '生成学习路径'}
-        </button>
-      </div>
-      {pathError && <div className="ai-error">{pathError}</div>}
-      {restorable && !pathData && (
-        <div className="ai-restore-row">
-          <span>发现上次的学习进度</span>
-          <button onClick={() => void useAiStore.getState().restoreProgress()}>
-            恢复上次路径
+      <div className="study-context">
+        <div className="study-context-main">
+          <label className="study-scope">
+            <span>范围</span>
+            <select
+              className="ai-select"
+              value={scopeDir}
+              onChange={(event) => useAiStore.getState().setScope(event.target.value)}
+            >
+              {dirOptions.map((option) => (
+                <option key={option.path} value={option.path}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className={`study-key-chip ${hasKey ? 'ok' : ''}`}
+            title={status?.model ? `DeepSeek 模型：${status.model}` : 'DeepSeek 配置'}
+            onClick={() => setKeyPanelOpen((open) => !open)}
+            disabled={!status}
+          >
+            <span className={`study-status-dot ${hasKey ? 'ok' : ''}`} />
+            {status ? (hasKey ? '已连接' : '配置 Key') : '读取中'}
           </button>
         </div>
-      )}
-      {progressError && <div className="ai-error">{progressError}</div>}
 
-      <TodayPanel />
-      <ReviewBar />
-      <PathView />
-      {feynman ? <FeynmanView /> : quiz ? <QuizView /> : <ChatView />}
+        {showKeyBox && (
+          <div className="study-key-box">
+            <div className="ai-key-title">DeepSeek API Key</div>
+            <input
+              className="ai-input"
+              type="password"
+              placeholder="sk-…"
+              value={keyInput}
+              onChange={(event) => setKeyInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) void handleSaveKey()
+              }}
+            />
+            <div className="study-key-actions">
+              <button onClick={() => void handleSaveKey()} disabled={!keyInput.trim()}>
+                保存
+              </button>
+              {hasKey && (
+                <button
+                  onClick={() => {
+                    setKeyPanelOpen(false)
+                    setKeyInput('')
+                  }}
+                >
+                  取消
+                </button>
+              )}
+              <button onClick={() => void useAiStore.getState().openConfig()}>配置文件</button>
+            </div>
+            <div className="ai-hint">
+              Key 只保存在本机用户配置中，不写入知识库，也不会暴露给页面脚本。
+            </div>
+            {saveError && <div className="ai-error">{saveError}</div>}
+          </div>
+        )}
+
+        {hasKey && !showKeyBox && (
+          <details className="study-key-detail">
+            <summary>Key 来源与配置</summary>
+            {statusHint && <div className="ai-hint">{statusHint}</div>}
+            <div className="study-key-detail-actions">
+              <button
+                onClick={() => {
+                  setKeyInput('')
+                  setKeyPanelOpen(true)
+                }}
+              >
+                更换 Key
+              </button>
+              <button onClick={() => void useAiStore.getState().clearKey()}>清除 Key</button>
+              <button onClick={() => void useAiStore.getState().openConfig()}>配置文件</button>
+            </div>
+          </details>
+        )}
+      </div>
+
+      <div className="study-tabs" role="tablist" aria-label="学习面板">
+        {STUDY_TABS.map((item) => (
+          <button
+            key={item.value}
+            role="tab"
+            aria-selected={tab === item.value}
+            className={tab === item.value ? 'active' : ''}
+            onClick={() => setTab(item.value)}
+          >
+            {item.label}
+            {item.value === 'today' && reviewDue.length > 0 && (
+              <span className="study-badge">{reviewDue.length}</span>
+            )}
+            {item.value === 'chat' && currentNode && <span className="study-badge">1</span>}
+          </button>
+        ))}
+      </div>
+
+      <div className="study-content" aria-label={panelTitle(tab)}>
+        {tab === 'today' && (
+          <div className="study-tab-scroll">
+            <TodayPanel onOpenChat={openNodeChat} />
+          </div>
+        )}
+
+        {tab === 'path' && (
+          <div className="study-tab-scroll">
+            <div className="study-path-actions">
+              <button
+                onClick={() => void useAiStore.getState().generatePath()}
+                disabled={!hasKey || pathLoading}
+              >
+                {pathLoading ? '生成中…' : pathData ? '重新生成路径' : '生成学习路径'}
+              </button>
+            </div>
+            {pathError && <div className="ai-error">{pathError}</div>}
+            {restorable && !pathData && (
+              <div className="ai-restore-row">
+                <span>发现上次的学习进度</span>
+                <button onClick={() => void useAiStore.getState().restoreProgress()}>
+                  恢复上次路径
+                </button>
+              </div>
+            )}
+            {progressError && <div className="ai-error">{progressError}</div>}
+            <PathView onOpenChat={openNodeChat} />
+          </div>
+        )}
+
+        {tab === 'chat' && (
+          <div className="study-chat">
+            {feynman ? (
+              <div className="study-task-scroll">
+                <FeynmanView />
+              </div>
+            ) : quiz ? (
+              <div className="study-task-scroll">
+                <QuizView onGoReview={() => setTab('today')} />
+              </div>
+            ) : (
+              <ChatView />
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

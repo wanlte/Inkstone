@@ -1,12 +1,16 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { markdown } from '@codemirror/lang-markdown'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 import { useDocStore } from '../../stores/docStore'
 import { useUiStore } from '../../stores/uiStore'
+import { useVaultStore } from '../../stores/vaultStore'
 import { registerEditorView } from '../../lib/editor-bridge'
+import { getEditorPosition, setEditorPosition } from '../../lib/editor-positions'
 import { focusModeExtension } from './focus-mode'
+import { formatKeymap } from './format-commands'
+import { FormatToolbar } from './FormatToolbar'
 import { livePreviewExtension } from './live-preview'
 import { typewriterExtension } from './typewriter'
 import { wikiLinkCompletion } from './wikilink-completion'
@@ -43,6 +47,7 @@ function createExtensions(onChange: (text: string) => void, options: EditorOptio
     typewriterCompartment.of(options.typewriter ? typewriterExtension() : []),
     wikiLinkCompletion(),
     wikiLinkExtension(),
+    formatKeymap(),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) onChange(update.state.doc.toString())
     })
@@ -50,16 +55,17 @@ function createExtensions(onChange: (text: string) => void, options: EditorOptio
 }
 
 interface EditorProps extends EditorOptions {
+  positionKey: string
   initialText: string
   onChange: (text: string) => void
 }
 
 // 打开文件或外部重载时通过外层 key 重挂载，effect 只需在挂载时初始化一次
-function Editor({ initialText, onChange, ...options }: EditorProps): React.JSX.Element {
+function Editor({ positionKey, initialText, onChange, ...options }: EditorProps): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const view = new EditorView({
       state: EditorState.create({
         doc: initialText,
@@ -79,9 +85,28 @@ function Editor({ initialText, onChange, ...options }: EditorProps): React.JSX.E
         selection: { anchor: pos },
         effects: EditorView.scrollIntoView(pos, { y: 'center' })
       })
+    } else {
+      const saved = getEditorPosition(positionKey)
+      if (saved) {
+        const max = view.state.doc.length
+        const anchor = Math.min(Math.max(saved.anchor, 0), max)
+        const head = Math.min(Math.max(saved.head, 0), max)
+        view.dispatch({ selection: { anchor, head } })
+        // CodeMirror 在挂载后的测量阶段会把选区滚入视野，等它结束后再恢复滚动位置
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            view.scrollDOM.scrollTop = Math.max(saved.scrollTop, 0)
+          })
+        })
+      }
     }
 
     return () => {
+      setEditorPosition(positionKey, {
+        anchor: view.state.selection.main.anchor,
+        head: view.state.selection.main.head,
+        scrollTop: view.scrollDOM.scrollTop
+      })
       viewRef.current = null
       registerEditorView(null)
       view.destroy()
@@ -123,6 +148,7 @@ export function EditorPane(): React.JSX.Element {
   const viewMode = useUiStore((s) => s.viewMode)
   const focusMode = useUiStore((s) => s.focusMode)
   const typewriter = useUiStore((s) => s.typewriter)
+  const vaultRoot = useVaultStore((s) => s.info?.root) ?? ''
 
   const options: EditorOptions = {
     livePreview: viewMode === 'write',
@@ -140,8 +166,10 @@ export function EditorPane(): React.JSX.Element {
 
   return (
     <div className="editor-pane" data-mode={viewMode}>
+      <FormatToolbar />
       <Editor
         key={`${path}:${externalRev}`}
+        positionKey={`${vaultRoot}\u0000${path}`}
         initialText={content}
         onChange={(text) => useDocStore.getState().onEditorChange(text)}
         {...options}

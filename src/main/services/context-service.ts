@@ -18,7 +18,8 @@ const MAX_SEARCH_HITS = 24
 export async function collectChatContext(
   scopeDir: string,
   node: AiCoachNode | null,
-  latestUserMessage: string
+  latestUserMessage: string,
+  pinnedPaths: string[] = []
 ): Promise<Array<{ rel: string; content: string }>> {
   const root = vaultService.currentRoot
   if (!root) throw new Error('尚未打开知识库文件夹')
@@ -39,7 +40,8 @@ export async function collectChatContext(
     searchHits: searchHits.map((hit) => ({ path: hit.path, score: hit.score })),
     neighborPaths,
     scopeFiles,
-    foreignFiles: []
+    foreignFiles: [],
+    pinnedPaths
   })
 
   return assembleContextNotes(

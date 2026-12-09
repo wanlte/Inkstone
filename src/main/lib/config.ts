@@ -1,11 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
-import type { AiKeySource } from '../../shared/types'
+import type { AiKeySource, VaultSession } from '../../shared/types'
 import { readEnvFile } from './env-file'
 
 export interface AppConfig {
   lastVault?: string
+  recentVaults?: string[]
+  vaultSessions?: Record<string, VaultSession>
   deepseekApiKey?: string
   deepseekBaseUrl?: string
 }

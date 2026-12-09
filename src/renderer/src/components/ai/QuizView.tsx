@@ -7,7 +7,11 @@ const VERDICT_LABEL: Record<string, string> = {
   wrong: '答错'
 }
 
-export function QuizView(): React.JSX.Element {
+interface Props {
+  onGoReview: () => void
+}
+
+export function QuizView({ onGoReview }: Props): React.JSX.Element {
   const quiz = useAiStore((s) => s.quiz)
   const quizError = useAiStore((s) => s.quizError)
   const quizNotice = useAiStore((s) => s.quizNotice)
@@ -125,7 +129,7 @@ export function QuizView(): React.JSX.Element {
               className="ai-quiz-review-btn"
               onClick={() => {
                 useAiStore.getState().closeQuiz()
-                document.querySelector('.ai-review-bar')?.scrollIntoView({ behavior: 'smooth' })
+                onGoReview()
               }}
             >
               去复习错题

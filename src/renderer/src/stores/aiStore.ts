@@ -117,6 +117,7 @@ interface AiState {
   pathError: string | null
   currentNode: LearningNode | null
   messages: AiChatMessage[]
+  pinnedSources: string[]
   streamingText: string
   streaming: boolean
   requestId: string | null
@@ -135,6 +136,7 @@ interface AiState {
   openConfig: () => Promise<void>
   generatePath: () => Promise<void>
   selectNode: (node: LearningNode) => void
+  setPinnedSources: (paths: string[]) => void
   sendMessage: (text: string) => Promise<void>
   stop: () => void
   handleChunk: (event: AiChunkEvent) => void
@@ -144,6 +146,7 @@ interface AiState {
   persistProgress: () => Promise<void>
   toggleNodeDone: (nodeId: string) => Promise<void>
   restoreProgress: () => Promise<void>
+  resetForVault: () => void
   draftNote: () => Promise<void>
   discardDraft: () => void
   applyDraft: () => Promise<void>
@@ -188,6 +191,7 @@ export const useAiStore = create<AiState>((set, get) => ({
   pathError: null,
   currentNode: null,
   messages: [],
+  pinnedSources: [],
   streamingText: '',
   streaming: false,
   requestId: null,
@@ -228,6 +232,7 @@ export const useAiStore = create<AiState>((set, get) => ({
       pathError: null,
       currentNode: null,
       messages: [],
+      pinnedSources: [],
       streamingText: '',
       chatError: null,
       completed: [],
@@ -322,9 +327,14 @@ export const useAiStore = create<AiState>((set, get) => ({
     }
   },
 
+  setPinnedSources(paths) {
+    const unique = [...new Set(paths.filter((rel) => typeof rel === 'string' && rel.trim()))]
+    set({ pinnedSources: unique.slice(0, 5) })
+  },
+
   async sendMessage(text) {
     const trimmed = text.trim()
-    const { status, currentNode, scopeDir, streaming, messages } = get()
+    const { status, currentNode, scopeDir, streaming, messages, pinnedSources } = get()
     if (!trimmed || streaming) return
     if (!status?.hasKey) {
       set({ chatError: '请先配置 DeepSeek API Key' })
@@ -347,7 +357,8 @@ export const useAiStore = create<AiState>((set, get) => ({
           notePath: currentNode.notePath,
           checkQuestion: currentNode.checkQuestion
         },
-        messages: nextMessages
+        messages: nextMessages,
+        pinnedSources
       })
     } catch (err) {
       if (get().requestId === requestId) {
@@ -380,7 +391,9 @@ export const useAiStore = create<AiState>((set, get) => ({
           {
             role: 'assistant' as const,
             content,
-            ...(event.sources && event.sources.length > 0 ? { sources: event.sources } : {})
+            ...(event.sources && event.sources.length > 0 ? { sources: event.sources } : {}),
+            ...(event.citations ? { citations: event.citations } : {}),
+            ...(event.usage ? { usage: event.usage } : {})
           }
         ]
       : get().messages
@@ -451,6 +464,43 @@ export const useAiStore = create<AiState>((set, get) => ({
     } catch (err) {
       set({ progressError: err instanceof Error ? err.message : String(err) })
     }
+  },
+
+  resetForVault() {
+    const { streaming, requestId } = get()
+    if (streaming && requestId) void api.ai.abort(requestId).catch(() => undefined)
+    set({
+      scopeDir: '',
+      pathData: null,
+      pathLoading: false,
+      pathError: null,
+      currentNode: null,
+      messages: [],
+      pinnedSources: [],
+      streamingText: '',
+      streaming: false,
+      requestId: null,
+      chatError: null,
+      completed: [],
+      restorable: false,
+      progressError: null,
+      draft: null,
+      draftLoading: false,
+      draftError: null,
+      quiz: null,
+      quizError: null,
+      quizNotice: null,
+      logSaving: false,
+      logNotice: null,
+      reviewAll: [],
+      reviewDue: [],
+      reviewLoading: false,
+      reviewError: null,
+      logEntries: [],
+      feynman: null,
+      feynmanError: null,
+      feynmanNotice: null
+    })
   },
 
   async draftNote() {

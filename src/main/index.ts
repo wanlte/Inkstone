@@ -7,7 +7,9 @@ import { registerIpcHandlers } from './ipc'
 import { broadcast } from './lib/broadcast'
 import { ensureConfigFile, loadConfig } from './lib/config'
 import { readTextFile } from './lib/fs-utils'
+import { rememberVault } from './lib/vault-history'
 import { indexRemove, indexUpsert, rebuildIndexes } from './services/indexer'
+import { initUsageService } from './services/usage-service'
 import { vaultService } from './services/vault-service'
 import { vaultWatcher } from './services/watcher'
 
@@ -84,6 +86,7 @@ async function openLastVault(): Promise<void> {
   await vaultService.open(lastVault)
   vaultWatcher.start(lastVault)
   await rebuildIndexes(lastVault)
+  rememberVault(lastVault)
 }
 
 const isDev = process.env['ELECTRON_RENDERER_URL'] !== undefined
@@ -96,6 +99,7 @@ if (isDev || app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(async () => {
     ensureConfigFile()
+    initUsageService(app.getPath('userData'))
     registerIpcHandlers()
     forwardWatcherEvents()
     await openLastVault()

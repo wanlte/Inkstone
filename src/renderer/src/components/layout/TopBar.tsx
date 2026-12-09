@@ -1,4 +1,5 @@
-import type { VaultInfo } from '@shared/types'
+import { useEffect, useRef, useState } from 'react'
+import type { VaultInfo, VaultRecent } from '@shared/types'
 import { useUiStore } from '../../stores/uiStore'
 
 function PanelIcon(): React.JSX.Element {
@@ -31,6 +32,15 @@ function GraphIcon(): React.JSX.Element {
   )
 }
 
+function ChatIcon(): React.JSX.Element {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+      <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" strokeLinejoin="round" />
+      <path d="M5 6.5h6M5 8.5h4" />
+    </svg>
+  )
+}
+
 function ThemeIcon({ theme }: { theme: 'light' | 'dark' }): React.JSX.Element {
   if (theme === 'dark') {
     return (
@@ -49,11 +59,21 @@ function ThemeIcon({ theme }: { theme: 'light' | 'dark' }): React.JSX.Element {
 
 interface Props {
   info: VaultInfo | null
+  recent: VaultRecent[]
   onOpenVault: () => void
+  onOpenRecent: (root: string) => void
   onOpenQuickOpen: () => void
 }
 
-export function TopBar({ info, onOpenVault, onOpenQuickOpen }: Props): React.JSX.Element {
+export function TopBar({
+  info,
+  recent,
+  onOpenVault,
+  onOpenRecent,
+  onOpenQuickOpen
+}: Props): React.JSX.Element {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
   const sidebarOpen = useUiStore((s) => s.sidebarOpen)
   const toggleSidebar = useUiStore((s) => s.toggleSidebar)
   const drawerTab = useUiStore((s) => s.drawerTab)
@@ -62,6 +82,15 @@ export function TopBar({ info, onOpenVault, onOpenQuickOpen }: Props): React.JSX
   const toggleTheme = useUiStore((s) => s.toggleTheme)
   const mainView = useUiStore((s) => s.mainView)
   const setMainView = useUiStore((s) => s.setMainView)
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onMouseDown = (event: MouseEvent): void => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    return () => document.removeEventListener('mousedown', onMouseDown)
+  }, [menuOpen])
 
   return (
     <header className="topbar">
@@ -76,9 +105,54 @@ export function TopBar({ info, onOpenVault, onOpenQuickOpen }: Props): React.JSX
         </button>
       )}
       <span className="title">本地知识库</span>
-      <span className="vault-path" title={info?.root ?? ''}>
-        {info ? info.root : '未打开文件夹'}
-      </span>
+      <div className="vault-switch" ref={menuRef}>
+        {info ? (
+          <button
+            className={`vault-path ${menuOpen ? 'active' : ''}`}
+            title={info.root}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <span className="vault-name">{info.name}</span>
+            <span className="vault-caret">▾</span>
+          </button>
+        ) : (
+          <span className="vault-path">未打开文件夹</span>
+        )}
+        {menuOpen && info && (
+          <div className="vault-menu">
+            <div className="vault-menu-label">最近打开</div>
+            {recent.length === 0 && <div className="vault-menu-empty">还没有最近记录</div>}
+            {recent.map((item) => (
+              <button
+                key={item.root}
+                className={`vault-menu-item ${item.root === info.root ? 'active' : ''}`}
+                disabled={!item.exists || item.root === info.root}
+                title={item.root}
+                onClick={() => {
+                  setMenuOpen(false)
+                  if (item.root !== info.root) onOpenRecent(item.root)
+                }}
+              >
+                <span className="vault-menu-name">
+                  {item.name}
+                  {!item.exists ? '（路径不存在）' : ''}
+                </span>
+                <span className="vault-menu-path">{item.root}</span>
+              </button>
+            ))}
+            <div className="vault-menu-sep" />
+            <button
+              className="vault-menu-item"
+              onClick={() => {
+                setMenuOpen(false)
+                onOpenVault()
+              }}
+            >
+              <span className="vault-menu-name">打开其他文件夹…</span>
+            </button>
+          </div>
+        )}
+      </div>
       <span className="spacer" />
       {info && (
         <>
@@ -86,6 +160,14 @@ export function TopBar({ info, onOpenVault, onOpenQuickOpen }: Props): React.JSX
             <SearchIcon />
             <span>快速打开</span>
             <kbd>Ctrl K</kbd>
+          </button>
+          <button
+            className={`ai-page-btn ${mainView === 'chat' ? 'active' : ''}`}
+            title="打开 AI 对话"
+            onClick={() => setMainView(mainView === 'chat' ? 'editor' : 'chat')}
+          >
+            <ChatIcon />
+            <span>AI 对话</span>
           </button>
           <button
             className={`icon-btn ${mainView === 'graph' ? 'active' : ''}`}
@@ -133,7 +215,7 @@ export function TopBar({ info, onOpenVault, onOpenQuickOpen }: Props): React.JSX
       >
         <ThemeIcon theme={theme} />
       </button>
-      <button onClick={onOpenVault}>打开文件夹</button>
+      {!info && <button onClick={onOpenVault}>打开文件夹</button>}
     </header>
   )
 }

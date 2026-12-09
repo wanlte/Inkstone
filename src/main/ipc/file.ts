@@ -1,6 +1,14 @@
 import { ipcMain } from 'electron'
+import { sanitizeFileStem } from '../../shared/file-name'
 import { IPC } from '../../shared/ipc'
-import type { FileContent, IndexUpdatedEvent, SaveResult } from '../../shared/types'
+import type {
+  FileContent,
+  IndexUpdatedEvent,
+  RelocateImpact,
+  RelocateKind,
+  RelocateResult,
+  SaveResult
+} from '../../shared/types'
 import { broadcast } from '../lib/broadcast'
 import {
   fileMtime,
@@ -10,6 +18,13 @@ import {
   resolveInsideVault,
   writeTextFileAtomic
 } from '../lib/fs-utils'
+import {
+  createNote,
+  makeDirectory,
+  relocateFile,
+  relocateImpact,
+  trashEntry
+} from '../services/file-ops'
 import { indexUpsert } from '../services/indexer'
 import { vaultService } from '../services/vault-service'
 import { vaultWatcher } from '../services/watcher'
@@ -22,6 +37,14 @@ function requireRoot(): string {
 
 function assertMarkdown(rel: string): void {
   if (!isMarkdown(rel)) throw new Error(`只允许访问 .md 文件: ${rel}`)
+}
+
+function parentDirOf(rel: string): string {
+  return rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
+}
+
+function joinRel(dir: string, name: string): string {
+  return dir ? `${dir}/${name}` : name
 }
 
 export function registerFileIpc(): void {
@@ -57,6 +80,59 @@ export function registerFileIpc(): void {
       broadcast(IPC.evtIndexUpdated, { paths: [rel] } satisfies IndexUpdatedEvent)
 
       return { status: 'ok', mtime: await fileMtime(abs) }
+    }
+  )
+
+  ipcMain.handle(
+    IPC.fileCreate,
+    async (_event, rel: string, content: string): Promise<FileContent> =>
+      createNote(requireRoot(), rel, content)
+  )
+
+  ipcMain.handle(IPC.fileMkdir, async (_event, rel: string): Promise<void> => {
+    await makeDirectory(requireRoot(), rel)
+  })
+
+  ipcMain.handle(
+    IPC.fileRename,
+    async (
+      _event,
+      rel: string,
+      newName: string,
+      updateLinks: boolean
+    ): Promise<RelocateResult> => {
+      assertMarkdown(rel)
+      const stem = sanitizeFileStem(newName, '')
+      if (!stem) throw new Error('文件名不能为空')
+      const nextRel = joinRel(parentDirOf(rel), `${stem}.md`)
+      return relocateFile(requireRoot(), rel, nextRel, updateLinks)
+    }
+  )
+
+  ipcMain.handle(
+    IPC.fileMove,
+    async (
+      _event,
+      rel: string,
+      targetDir: string,
+      updateLinks: boolean
+    ): Promise<RelocateResult> => {
+      assertMarkdown(rel)
+      const dir = targetDir.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '')
+      const base = rel.slice(rel.lastIndexOf('/') + 1)
+      return relocateFile(requireRoot(), rel, joinRel(dir, base), updateLinks)
+    }
+  )
+
+  ipcMain.handle(IPC.fileTrash, async (_event, rel: string): Promise<void> => {
+    await trashEntry(requireRoot(), rel)
+  })
+
+  ipcMain.handle(
+    IPC.fileRelocateImpact,
+    async (_event, rel: string, kind: RelocateKind): Promise<RelocateImpact> => {
+      if (kind !== 'rename' && kind !== 'move') throw new Error('未知的移动类型')
+      return relocateImpact(rel, kind)
     }
   )
 }

@@ -1,7 +1,9 @@
 import { registerAiIpc } from './ai'
 import { registerFileIpc } from './file'
 import { registerLinksIpc } from './links'
+import { registerReviewIpc } from './review'
 import { registerSearchIpc } from './search'
+import { registerTemplateIpc } from './template'
 import { registerVaultIpc } from './vault'
 
 export function registerIpcHandlers(): void {
@@ -9,5 +11,7 @@ export function registerIpcHandlers(): void {
   registerFileIpc()
   registerLinksIpc()
   registerSearchIpc()
+  registerReviewIpc()
+  registerTemplateIpc()
   registerAiIpc()
 }
