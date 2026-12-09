@@ -1,4 +1,5 @@
 import { isManagedFile } from './app-files'
+import { hasReservedSegment } from './reserved-paths'
 import type { AiFileOpSuggestion } from './types'
 
 export const MAX_FILE_OPS = 8
@@ -34,6 +35,7 @@ export function normalizeFileOpPath(value: unknown): string | null {
   if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return null
   if (raw.length <= 3 || !raw.toLowerCase().endsWith('.md')) return null
   if (isManagedFile(raw)) return null
+  if (hasReservedSegment(raw)) return null
   return raw
 }
 

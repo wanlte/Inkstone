@@ -17,6 +17,7 @@ import type {
 import { extractLinks, normalizeTarget } from '../../shared/wikilink'
 import { isManagedFile } from '../../shared/app-files'
 import { formatContextNotes, trimHistory } from '../../shared/ai-context'
+import { composeChatSystemPrompt } from '../../shared/plugin-prompt'
 import { computeUsage } from '../../shared/ai-usage'
 import { summarizeCitations } from '../../shared/citations'
 import {
@@ -721,10 +722,15 @@ export interface ChatCoachCallbacks {
   ) => void
 }
 
+export interface ChatCoachOptions {
+  pluginLayer?: string
+}
+
 export async function chatWithCoach(
   config: AiChatConfig,
   request: AiChatRequest,
-  callbacks: ChatCoachCallbacks
+  callbacks: ChatCoachCallbacks,
+  options: ChatCoachOptions = {}
 ): Promise<void> {
   const pinnedSources = [
     ...new Set(
@@ -745,12 +751,9 @@ export async function chatWithCoach(
   const sourcePaths = notes.map((note) => note.rel)
   const mode = request.mode ?? 'coach'
   const progressDigest = mode === 'qa' ? '' : await readProgressDigest()
-  const system = buildChatSystemPrompt(
-    request.node,
-    formatContextNotes(notes),
-    progressDigest,
-    pinnedSources,
-    mode
+  const system = composeChatSystemPrompt(
+    buildChatSystemPrompt(request.node, formatContextNotes(notes), progressDigest, pinnedSources, mode),
+    options.pluginLayer
   )
   const messages: OpenAiMessage[] = [
     { role: 'system', content: system },

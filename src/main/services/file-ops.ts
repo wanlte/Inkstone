@@ -1,8 +1,8 @@
 import { mkdir, rename as renamePath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { shell } from 'electron'
 import { IPC } from '../../shared/ipc'
 import { linkWouldBreak, rewriteReferences } from '../../shared/link-relocate'
+import { isReservedRel } from '../../shared/reserved-paths'
 import { normalizeTarget } from '../../shared/wikilink'
 import type {
   FileChangedEvent,
@@ -57,6 +57,41 @@ async function ensureTargetFree(absPath: string): Promise<void> {
   }
 }
 
+function assertNotReserved(rel: string): void {
+  if (isReservedRel(rel)) throw new Error(`保留目录不可修改：${rel}`)
+}
+
+function archiveStamp(date = new Date()): string {
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+}
+
+async function pathExists(absPath: string): Promise<boolean> {
+  try {
+    await stat(absPath)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 删除即移入库内 .archive，保留原相对路径；重名追加时间戳 */
+async function moveToArchive(root: string, rel: string, abs: string): Promise<void> {
+  const segments = rel.split('/')
+  const parentDir = path.join(root, '.archive', ...segments.slice(0, -1))
+  await mkdir(parentDir, { recursive: true })
+  let target = path.join(root, '.archive', ...segments)
+  if (await pathExists(target)) {
+    const stamp = archiveStamp()
+    const name = segments[segments.length - 1]
+    const archived = name.toLowerCase().endsWith('.md')
+      ? `${name.slice(0, -3)}-${stamp}.md`
+      : `${name}-${stamp}`
+    target = path.join(parentDir, archived)
+  }
+  await renamePath(abs, target)
+}
+
 export async function createNote(
   root: string,
   rel: string,
@@ -64,6 +99,7 @@ export async function createNote(
 ): Promise<FileContent> {
   const normalized = normalizeRel(rel)
   if (!normalized || !isMarkdown(normalized)) throw new Error('笔记必须使用 .md 扩展名')
+  assertNotReserved(normalized)
   const abs = resolveInsideVault(root, normalized)
   if (!(await isDirectory(path.dirname(abs)))) throw new Error('目标文件夹不存在')
 
@@ -85,6 +121,7 @@ export async function createNote(
 export async function makeDirectory(root: string, rel: string): Promise<void> {
   const normalized = normalizeDirRel(rel)
   if (!normalized) throw new Error('文件夹名不能为空')
+  assertNotReserved(normalized)
   const abs = resolveInsideVault(root, normalized)
   try {
     await mkdir(abs)
@@ -116,6 +153,8 @@ export async function relocateFile(
   if (!fromRel || !toRel || !isMarkdown(fromRel) || !isMarkdown(toRel)) {
     throw new Error('只能移动或重命名 .md 笔记')
   }
+  assertNotReserved(fromRel)
+  assertNotReserved(toRel)
 
   const fromAbs = resolveInsideVault(root, fromRel)
   const toAbs = resolveInsideVault(root, toRel)
@@ -182,6 +221,7 @@ export async function relocateFile(
 export async function trashEntry(root: string, rel: string): Promise<void> {
   const normalized = normalizeRel(rel)
   if (!normalized) throw new Error('不能删除知识库根目录')
+  assertNotReserved(normalized)
   const abs = resolveInsideVault(root, normalized)
   const info = await stat(abs)
 
@@ -196,7 +236,7 @@ export async function trashEntry(root: string, rel: string): Promise<void> {
   }
 
   for (const file of removedFiles) vaultWatcher.markWriting(file)
-  await shell.trashItem(abs)
+  await moveToArchive(root, normalized, abs)
   for (const file of removedFiles) indexRemove(file)
   if (removedFiles.length > 0) {
     broadcast(IPC.evtIndexUpdated, { paths: removedFiles } satisfies IndexUpdatedEvent)

@@ -9,6 +9,7 @@ import {
   parseFileOpsPayload,
   summarizeContentChange
 } from '../../shared/ai-file-ops'
+import { ensureNoteTemplate } from '../../shared/note-template'
 import { buildContextQuery, rankContextCandidates, trimHistory } from '../../shared/ai-context'
 import { IPC } from '../../shared/ipc'
 import type {
@@ -60,7 +61,12 @@ const FILE_OPS_SYSTEM_PROMPT = `你是「本地知识库」应用里的文件操
    - move：重命名或移动笔记。path 是原路径，to 是新路径，目标位置不能已有同名笔记；引用它的 [[链接]] 应用会自动更新，你不用处理。
 4. 不要删除笔记；应用受管理的文件不会出现在清单里，也不要尝试操作它们。
 5. 修改时保留笔记里有价值的内容，除非用户明确要求删减；新建或改写时用 [[笔记路径]] 关联相关笔记，路径同样必须真实存在。
-6. content 一律使用简体中文 Markdown，写完整、可直接落盘。
+6. content 一律使用简体中文 Markdown，写完整、可直接落盘。新建笔记按统一模板书写：
+   - 首行 \`# 【笔记名称】一句结论\`（结论没有就只写 \`# 【笔记名称】\`）；
+   - 接着是元数据行：\`备注：…\`、\`介绍：…\`、\`标签：#a #b\`、\`来源：… ｜ 记录日期：YYYY-MM-DD\`（没有的字段留空值）；
+   - \`## 正文\` 下保留四个条目：\`- 核心观点：\`、\`- 关键细节（代码 / 数据 / 步骤）：\`、\`- 适用场景：\`、\`- 局限与反例：\`；
+   - 最后是 \`## 关联\`（\`- 相关笔记：[[路径]]\`）与 \`## 复用记录\`。
+   缺模板头的 create 内容应用时会自动补齐；不要给 update 的旧笔记强行套模板。
 7. 只输出一个 JSON 对象，不要输出任何其他文字或 Markdown 代码块。
 
 JSON 结构：
@@ -80,6 +86,12 @@ let lastBatch: LastBatch | null = null
 
 function baseName(rel: string): string {
   return rel.slice(rel.lastIndexOf('/') + 1).replace(/\.md$/i, '')
+}
+
+function todayString(): string {
+  const now = new Date()
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
 function lineCount(content: string): number {
@@ -350,7 +362,7 @@ export async function applyFileOps(
           skipped++
           continue
         }
-        const created = await createNote(root, rel, content)
+        const created = await createNote(root, rel, ensureNoteTemplate(rel, content, todayString()))
         changes.push({ kind: 'create', rel: created.rel, content: created.content })
         files.add(created.rel)
         continue

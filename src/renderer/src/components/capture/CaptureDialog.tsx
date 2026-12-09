@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { formatTimestamp } from '@shared/learning-log'
-import { buildCaptureNote, captureRel, sanitizeNoteTitle } from '@shared/capture'
+import { buildNoteTemplate } from '@shared/note-template'
+import { captureRel, sanitizeNoteTitle } from '@shared/capture'
 import { applyTemplate, templateVars } from '@shared/template'
 import type { TemplateInfo } from '@shared/types'
 import { api } from '../../api'
+import { todayString } from '../../lib/today'
 import { refreshTitles } from '../../lib/titles'
 import { useDocStore } from '../../stores/docStore'
 import { useVaultStore } from '../../stores/vaultStore'
@@ -15,6 +17,9 @@ interface Props {
 export function CaptureDialog({ onClose }: Props): React.JSX.Element {
   const [text, setText] = useState('')
   const [title, setTitle] = useState('')
+  const [remark, setRemark] = useState('')
+  const [tags, setTags] = useState('')
+  const [source, setSource] = useState('')
   const [templates, setTemplates] = useState<TemplateInfo[]>([])
   const [templatePath, setTemplatePath] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -60,7 +65,14 @@ export function CaptureDialog({ onClose }: Props): React.JSX.Element {
     setSaving(true)
     setError(null)
     try {
-      let note = buildCaptureNote(finalTitle, body, timestamp)
+      let note = buildNoteTemplate({
+        name: finalTitle,
+        remark: remark.trim(),
+        tags: tags.split(/[\s,，、]+/).filter(Boolean),
+        source: source.trim(),
+        date: todayString(),
+        body: `${body}\n\n> 摘录时间：${timestamp}`
+      })
       if (templatePath) {
         const template = templates.find((item) => item.path === templatePath)
         if (template) {
@@ -95,12 +107,32 @@ export function CaptureDialog({ onClose }: Props): React.JSX.Element {
           value={title}
           onChange={(event) => setTitle(event.target.value)}
         />
+        <input
+          className="ai-input"
+          placeholder="一句话价值（备注）"
+          value={remark}
+          onChange={(event) => setRemark(event.target.value)}
+        />
+        <div className="capture-inline-row">
+          <input
+            className="ai-input"
+            placeholder="标签（空格分隔）"
+            value={tags}
+            onChange={(event) => setTags(event.target.value)}
+          />
+          <input
+            className="ai-input"
+            placeholder="来源（链接 / 书籍 / 对话）"
+            value={source}
+            onChange={(event) => setSource(event.target.value)}
+          />
+        </div>
         <select
           className="ai-input"
           value={templatePath}
           onChange={(event) => setTemplatePath(event.target.value)}
         >
-          <option value="">不使用模板</option>
+          <option value="">统一模板（推荐）</option>
           {templates.map((template) => (
             <option key={template.path} value={template.path}>
               {template.name}

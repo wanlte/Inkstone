@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react'
 import MarkdownIt from 'markdown-it'
 import type { AiSynthesisResult } from '@shared/types'
 import { sanitizeFileStem } from '@shared/file-name'
+import { buildNoteTemplate } from '@shared/note-template'
 import { api } from '../../api'
 import { useDocStore } from '../../stores/docStore'
+import { todayString } from '../../lib/today'
 
 const md = new MarkdownIt({ html: false, linkify: false, breaks: false })
 
@@ -31,7 +33,13 @@ export function SynthesisDialog({ result, dir, onClose }: Props): React.JSX.Elem
         rel = dir ? `${dir}/${stem}-${index}.md` : `${stem}-${index}.md`
         index += 1
       }
-      await api.file.create(rel, result.content)
+      const note = buildNoteTemplate({
+        name: result.title,
+        source: result.citedSources.join('、'),
+        date: todayString(),
+        body: result.content
+      })
+      await api.file.create(rel, note)
       onClose()
       await useDocStore.getState().openFile(rel)
     } catch (err) {

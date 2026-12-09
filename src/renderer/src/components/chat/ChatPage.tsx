@@ -4,10 +4,14 @@ import type { ChatScope } from '../../stores/chatPageStore'
 import { baseTitle, dirOf, useChatPageStore } from '../../stores/chatPageStore'
 import { useAiStore } from '../../stores/aiStore'
 import { useDocStore } from '../../stores/docStore'
+import { usePluginStore } from '../../stores/pluginStore'
 import { useUiStore } from '../../stores/uiStore'
 import { totalsText } from '../../lib/usage-format'
 import { UsageLine } from '../ai/UsageLine'
 import { AiFileOpsCard } from './AiFileOpsCard'
+import { PluginCreatorDialog } from './PluginCreatorDialog'
+import { PluginDrawer } from './PluginDrawer'
+import { ReuseDialog } from '../reuse/ReuseDialog'
 
 const md = new MarkdownIt({ html: false, linkify: false, breaks: true })
 
@@ -47,13 +51,19 @@ export function ChatPage(): React.JSX.Element {
   const activePath = useDocStore((s) => s.path)
   const scopeDir = useAiStore((s) => s.scopeDir)
   const hasKey = useAiStore((s) => s.status?.hasKey ?? null)
+  const plugins = usePluginStore((s) => s.plugins)
+  const activeSlug = usePluginStore((s) => s.activeSlug)
   const [text, setText] = useState('')
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [creatorOpen, setCreatorOpen] = useState(false)
+  const [reusePaths, setReusePaths] = useState<string[] | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     void useChatPageStore.getState().loadUsage()
     void useAiStore.getState().init()
+    void usePluginStore.getState().load()
   }, [])
 
   useEffect(() => {
@@ -75,6 +85,24 @@ export function ChatPage(): React.JSX.Element {
     () => messages.map((message) => (message.role === 'assistant' ? md.render(message.content) : '')),
     [messages]
   )
+
+  const promptChips = plugins.filter((plugin) => plugin.kind === 'prompt' && plugin.enabled)
+
+  const triggerHint = useMemo(() => {
+    const match = text.trimStart().match(/^[/／]([^/\s／]+)(?:\s|$)/)
+    if (!match) return null
+    const token = match[1].toLowerCase()
+    const hit = plugins.find(
+      (plugin) =>
+        plugin.kind === 'prompt' &&
+        plugin.enabled &&
+        plugin.valid &&
+        plugin.triggers.some((trigger) => trigger.trim().toLowerCase() === token)
+    )
+    return hit
+      ? `将通过插件「${hit.name}」回答`
+      : `没有匹配 /${match[1]} 的插件，将按默认问答处理`
+  }, [text, plugins])
 
   const send = async (): Promise<void> => {
     const value = text.trim()
@@ -132,6 +160,44 @@ export function ChatPage(): React.JSX.Element {
           )}
         </div>
       </div>
+
+      <div className="chat-plugin-bar">
+        <button
+          className={`chat-plugin-chip${activeSlug === null ? ' active' : ''}`}
+          onClick={() => usePluginStore.getState().setActive(null)}
+        >
+          默认问答
+        </button>
+        {promptChips.map((plugin) => (
+          <button
+            key={plugin.slug}
+            className={`chat-plugin-chip${activeSlug === plugin.slug ? ' active' : ''}${
+              plugin.valid ? '' : ' invalid'
+            }`}
+            disabled={!plugin.valid}
+            title={
+              plugin.valid
+                ? `触发词：${plugin.triggers.join('、')}`
+                : `插件无效：${plugin.errors.join('；')}`
+            }
+            onClick={() =>
+              usePluginStore
+                .getState()
+                .setActive(activeSlug === plugin.slug ? null : plugin.slug)
+            }
+          >
+            {plugin.name}
+          </button>
+        ))}
+        <span className="spacer" />
+        <button className="chat-plugin-manage" onClick={() => setDrawerOpen((open) => !open)}>
+          插件与事件
+        </button>
+      </div>
+
+      {drawerOpen && (
+        <PluginDrawer onClose={() => setDrawerOpen(false)} onCreate={() => setCreatorOpen(true)} />
+      )}
 
       <div className="chat-page-messages" ref={listRef}>
         {messages.length === 0 && !streaming && (
@@ -195,6 +261,13 @@ export function ChatPage(): React.JSX.Element {
                       {rel.slice(rel.lastIndexOf('/') + 1).replace(/\.md$/i, '')}
                     </button>
                   ))}
+                  <button
+                    className="ai-source-chip reuse-trigger"
+                    title="把这些来源记入复用记录"
+                    onClick={() => setReusePaths(message.sources ?? [])}
+                  >
+                    复用
+                  </button>
                 </div>
               )}
               {message.role === 'assistant' && message.fileOps && message.fileOps.length > 0 && (
@@ -266,9 +339,10 @@ export function ChatPage(): React.JSX.Element {
             允许改文件
           </label>
           <span className="chat-input-hint">
-            {allowFileOps
-              ? 'AI 会先给出改动预览，确认后才写入磁盘，可整批撤销'
-              : '回答会引用具体笔记路径，可点击来源打开检查'}
+            {triggerHint ??
+              (allowFileOps
+                ? 'AI 会先给出改动预览，确认后才写入磁盘，可整批撤销'
+                : '回答会引用具体笔记路径，可点击来源打开检查')}
           </span>
           {streaming ? (
             <button onClick={() => useChatPageStore.getState().stop()}>停止</button>
@@ -279,6 +353,8 @@ export function ChatPage(): React.JSX.Element {
           )}
         </div>
       </div>
+      {creatorOpen && <PluginCreatorDialog onClose={() => setCreatorOpen(false)} />}
+      {reusePaths && <ReuseDialog paths={reusePaths} onClose={() => setReusePaths(null)} />}
     </div>
   )
 }

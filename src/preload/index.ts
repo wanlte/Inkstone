@@ -16,7 +16,10 @@ const api: Api = {
     recent: () => ipcRenderer.invoke(IPC.vaultRecent),
     getSession: (root) => ipcRenderer.invoke(IPC.vaultSessionGet, root),
     saveSession: (root, session) => ipcRenderer.invoke(IPC.vaultSessionSave, root, session),
-    tree: () => ipcRenderer.invoke(IPC.vaultTree)
+    tree: () => ipcRenderer.invoke(IPC.vaultTree),
+    create: (request) => ipcRenderer.invoke(IPC.vaultCreate, request),
+    pickDir: () => ipcRenderer.invoke(IPC.vaultPickDir),
+    updateMeta: (meta) => ipcRenderer.invoke(IPC.vaultUpdateMeta, meta)
   },
   file: {
     read: (rel) => ipcRenderer.invoke(IPC.fileRead, rel),
@@ -45,6 +48,18 @@ const api: Api = {
   },
   review: {
     dailyCandidates: () => ipcRenderer.invoke(IPC.reviewDailyCandidates)
+  },
+  plugins: {
+    list: () => ipcRenderer.invoke(IPC.pluginsList),
+    read: (slug) => ipcRenderer.invoke(IPC.pluginsRead, slug),
+    toggle: (slug, enabled) => ipcRenderer.invoke(IPC.pluginsToggle, slug, enabled),
+    create: (markdown) => ipcRenderer.invoke(IPC.pluginsCreate, markdown),
+    draft: (request) => ipcRenderer.invoke(IPC.pluginsDraft, request),
+    uninstall: (slug) => ipcRenderer.invoke(IPC.pluginsUninstall, slug),
+    testRun: (request) => ipcRenderer.invoke(IPC.pluginsTestRun, request)
+  },
+  import: {
+    pick: () => ipcRenderer.invoke(IPC.importPick)
   },
   ai: {
     status: () => ipcRenderer.invoke(IPC.aiStatus),
@@ -87,6 +102,8 @@ const api: Api = {
     }
   },
   events: {
+    append: (request) => ipcRenderer.invoke(IPC.eventsAppend, request),
+    query: (options) => ipcRenderer.invoke(IPC.eventsQuery, options),
     onTreeChanged: (cb) => {
       const handler = (): void => cb()
       ipcRenderer.on(IPC.evtTreeChanged, handler)
@@ -101,6 +118,11 @@ const api: Api = {
       const handler = (_event: IpcRendererEvent, payload: IndexUpdatedEvent): void => cb(payload)
       ipcRenderer.on(IPC.evtIndexUpdated, handler)
       return () => ipcRenderer.removeListener(IPC.evtIndexUpdated, handler)
+    },
+    onPluginsChanged: (cb) => {
+      const handler = (): void => cb()
+      ipcRenderer.on(IPC.evtPluginsChanged, handler)
+      return () => ipcRenderer.removeListener(IPC.evtPluginsChanged, handler)
     }
   }
 }

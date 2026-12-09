@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { sanitizeFileStem } from '@shared/file-name'
+import { buildNoteTemplate } from '@shared/note-template'
 import { applyTemplate, templateVars } from '@shared/template'
 import type { TemplateInfo, TreeNode } from '@shared/types'
 import { api } from '../../api'
+import { todayString } from '../../lib/today'
 import { refreshTitles } from '../../lib/titles'
 import { useDocStore } from '../../stores/docStore'
 import { useVaultStore } from '../../stores/vaultStore'
@@ -120,7 +122,7 @@ export function FileOpDialog(props: Props): React.JSX.Element {
     setSaving(true)
     setError(null)
     try {
-      let content = `# ${stem}\n`
+      let content = buildNoteTemplate({ name: stem, date: todayString() })
       if (templatePath) {
         const template = templates.find((item) => item.path === templatePath)
         if (template) {
@@ -222,10 +224,10 @@ export function FileOpDialog(props: Props): React.JSX.Element {
               value={templatePath}
               onChange={(event) => setTemplatePath(event.target.value)}
             >
-              <option value="">空白笔记</option>
+              <option value="">统一模板（推荐）</option>
               {templates.map((template) => (
                 <option key={template.path} value={template.path}>
-                  {template.name}
+                  自定义模板：{template.name}
                 </option>
               ))}
             </select>

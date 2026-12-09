@@ -10,6 +10,12 @@ import { ChatPage } from './components/chat/ChatPage'
 import { PreviewPane } from './components/preview/PreviewPane'
 import { QuickSwitcher } from './components/quick-open/QuickSwitcher'
 import { CaptureDialog } from './components/capture/CaptureDialog'
+import { ImportPreviewDialog } from './components/import/ImportPreviewDialog'
+import {
+  NewVaultDialog,
+  VaultInfoDialog,
+  VaultPickerDialog
+} from './components/vault/VaultDialogs'
 import { SearchPanel } from './components/search/SearchPanel'
 import { refreshTitles } from './lib/titles'
 import {
@@ -22,6 +28,7 @@ import {
 import { useAiStore } from './stores/aiStore'
 import { useChatPageStore } from './stores/chatPageStore'
 import { useDocStore } from './stores/docStore'
+import { usePluginStore } from './stores/pluginStore'
 import { useUiStore } from './stores/uiStore'
 import { useVaultStore } from './stores/vaultStore'
 
@@ -40,6 +47,10 @@ export default function App(): React.JSX.Element {
   const [sideTab, setSideTab] = useState<SideTab>('files')
   const [quickOpen, setQuickOpen] = useState(false)
   const [captureOpen, setCaptureOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [newVaultOpen, setNewVaultOpen] = useState(false)
+  const [infoOpen, setInfoOpen] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   useEffect(() => {
     startVaultSessionSync()
@@ -49,6 +60,7 @@ export default function App(): React.JSX.Element {
       .then(async () => {
         const current = useVaultStore.getState().info
         if (current) await restoreVaultSession(current.root)
+        else setPickerOpen(true)
         void refreshTitles()
       })
     const offTree = window.api.events.onTreeChanged(() => {
@@ -72,6 +84,9 @@ export default function App(): React.JSX.Element {
     const offAiError = window.api.ai.events.onError((event) => {
       useAiStore.getState().handleError(event)
       useChatPageStore.getState().handleError(event)
+    })
+    const offPlugins = window.api.events.onPluginsChanged(() => {
+      void usePluginStore.getState().load()
     })
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
@@ -121,6 +136,7 @@ export default function App(): React.JSX.Element {
       offAiChunk()
       offAiDone()
       offAiError()
+      offPlugins()
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [])
@@ -147,6 +163,21 @@ export default function App(): React.JSX.Element {
     await switchVault(result)
   }
 
+  const handleCreateVault = async (root: string): Promise<void> => {
+    setNewVaultOpen(false)
+    setPickerOpen(false)
+    const current = useVaultStore.getState().info
+    if (current?.root === root) return
+    if (current && !(await prepareVaultSwitch())) return
+    const result = await useVaultStore.getState().openPath(root)
+    if (!result) {
+      if (current) cancelVaultSwitch()
+      useDocStore.setState({ lastError: '知识库已创建，但打开失败，请从下拉菜单手动切换' })
+      return
+    }
+    await switchVault(result)
+  }
+
   const handleWorkspaceMouseDown = (event: React.MouseEvent<HTMLDivElement>): void => {
     const target = event.target as HTMLElement
     if (target.closest('.right-drawer') || target.closest('.topbar')) return
@@ -161,6 +192,8 @@ export default function App(): React.JSX.Element {
         onOpenVault={() => void handleOpenVault()}
         onOpenRecent={(root) => void handleOpenRecent(root)}
         onOpenQuickOpen={() => setQuickOpen(true)}
+        onNewVault={() => setNewVaultOpen(true)}
+        onEditInfo={() => setInfoOpen(true)}
       />
       <TabBar />
       {status === 'conflict' && (
@@ -199,9 +232,14 @@ export default function App(): React.JSX.Element {
             <>
               <h1>本地知识库</h1>
               <p className="muted">选择一个本地文件夹作为知识库，所有内容都是 .md 文件。</p>
-              <button onClick={() => void handleOpenVault()} disabled={loading}>
-                打开文件夹
-              </button>
+              <div className="welcome-actions">
+                <button onClick={() => void handleOpenVault()} disabled={loading}>
+                  打开文件夹
+                </button>
+                <button onClick={() => setNewVaultOpen(true)} disabled={loading}>
+                  新建知识库
+                </button>
+              </div>
             </>
           )}
         </div>
@@ -224,6 +262,9 @@ export default function App(): React.JSX.Element {
                 </button>
                 <button className="side-capture" onClick={() => setCaptureOpen(true)}>
                   摘录
+                </button>
+                <button className="side-capture" onClick={() => setImportOpen(true)}>
+                  导入
                 </button>
               </div>
               {sideTab === 'files' ? <FileTree nodes={tree} /> : <SearchPanel />}
@@ -251,6 +292,32 @@ export default function App(): React.JSX.Element {
       {info && <StatusBar />}
       {quickOpen && <QuickSwitcher onClose={() => setQuickOpen(false)} />}
       {captureOpen && info && <CaptureDialog onClose={() => setCaptureOpen(false)} />}
+      {importOpen && info && <ImportPreviewDialog onClose={() => setImportOpen(false)} />}
+      {newVaultOpen && (
+        <NewVaultDialog
+          onClose={() => setNewVaultOpen(false)}
+          onCreated={(root) => void handleCreateVault(root)}
+        />
+      )}
+      {infoOpen && info && <VaultInfoDialog info={info} onClose={() => setInfoOpen(false)} />}
+      {pickerOpen && (
+        <VaultPickerDialog
+          recent={recent}
+          onPick={(root) => {
+            setPickerOpen(false)
+            void handleOpenRecent(root)
+          }}
+          onOpenFolder={() => {
+            setPickerOpen(false)
+            void handleOpenVault()
+          }}
+          onNew={() => {
+            setPickerOpen(false)
+            setNewVaultOpen(true)
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
     </div>
   )
 }

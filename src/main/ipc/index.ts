@@ -1,6 +1,9 @@
 import { registerAiIpc } from './ai'
+import { registerEventsIpc } from './events'
 import { registerFileIpc } from './file'
+import { registerImportIpc } from './import'
 import { registerLinksIpc } from './links'
+import { registerPluginsIpc } from './plugins'
 import { registerReviewIpc } from './review'
 import { registerSearchIpc } from './search'
 import { registerTemplateIpc } from './template'
@@ -13,5 +16,8 @@ export function registerIpcHandlers(): void {
   registerSearchIpc()
   registerReviewIpc()
   registerTemplateIpc()
+  registerImportIpc()
   registerAiIpc()
+  registerPluginsIpc()
+  registerEventsIpc()
 }

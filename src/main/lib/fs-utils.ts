@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { isReservedRel } from '../../shared/reserved-paths'
 
 export function isMarkdown(name: string): boolean {
   return name.toLowerCase().endsWith('.md')
@@ -57,8 +58,12 @@ export async function listMarkdownFiles(root: string, scopeRel = ''): Promise<st
     for (const entry of entries) {
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
       const abs = path.join(dir, entry.name)
-      if (entry.isDirectory()) await walk(abs)
-      else if (entry.isFile() && isMarkdown(entry.name)) files.push(toRelPath(root, abs))
+      if (entry.isDirectory()) {
+        if (isReservedRel(toRelPath(root, abs))) continue
+        await walk(abs)
+      } else if (entry.isFile() && isMarkdown(entry.name)) {
+        files.push(toRelPath(root, abs))
+      }
     }
   }
 

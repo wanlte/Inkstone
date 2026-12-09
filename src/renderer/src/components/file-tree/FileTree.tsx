@@ -90,7 +90,7 @@ export function FileTree({ nodes }: Props): React.JSX.Element {
 
   const handleDelete = async (node: TreeNode): Promise<void> => {
     const label = node.type === 'file' ? node.name.replace(/\.md$/i, '') : node.name
-    if (!window.confirm(`将「${label}」移到系统回收站？`)) return
+    if (!window.confirm(`将「${label}」移入知识库 .archive？可从 .archive 手动恢复。`)) return
     if (!(await useDocStore.getState().flushAll())) return
     try {
       await api.file.trash(node.path)

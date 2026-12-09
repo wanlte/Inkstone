@@ -10,6 +10,7 @@ import type {
 import { api } from '../api'
 import { useAiStore } from './aiStore'
 import { useDocStore } from './docStore'
+import { usePluginStore } from './pluginStore'
 
 export type ChatScope = 'note' | 'folder' | 'vault'
 
@@ -117,6 +118,7 @@ export const useChatPageStore = create<ChatPageState>((set, get) => ({
 
     const requestId = crypto.randomUUID()
     const nextMessages: AiChatMessage[] = [...messages, { role: 'user', content: trimmed }]
+    const plugin = usePluginStore.getState().activeSlug ?? undefined
 
     if (allowFileOps) {
       set({ messages: nextMessages, planning: true, error: null })
@@ -156,7 +158,8 @@ export const useChatPageStore = create<ChatPageState>((set, get) => ({
         scopeDir,
         node,
         messages: nextMessages,
-        mode: 'qa'
+        mode: 'qa',
+        ...(plugin ? { plugin } : {})
       })
     } catch (err) {
       if (get().requestId !== requestId) return

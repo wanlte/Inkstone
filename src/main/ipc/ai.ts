@@ -67,6 +67,9 @@ import {
 } from '../services/file-ops-ai-service'
 import { getUsageReport } from '../services/usage-service'
 import { vaultService } from '../services/vault-service'
+import { appendEvent } from '../services/event-service'
+import { pluginService } from '../services/plugin-service'
+import { buildPluginPromptLayer, replaceLatestUserQuestion } from '../../shared/plugin-prompt'
 
 const MAX_DRAFT_NOTE_CHARS = 12000
 const MAX_LINK_NOTE_CHARS = 12000
@@ -76,7 +79,7 @@ function getAiStatus(): AiStatus {
   return { hasKey: Boolean(value), model: AI_MODEL, keySource: source }
 }
 
-function requireAiConfig(): AiChatConfig {
+export function requireAiConfig(): AiChatConfig {
   const { value: key } = resolveApiKey()
   if (!key) {
     throw new Error(
@@ -159,26 +162,88 @@ export function registerAiIpc(): void {
     }
   )
 
-  ipcMain.handle(IPC.aiChat, async (event, request: AiChatRequest): Promise<void> => {    if (!request || typeof request.requestId !== 'string' || !Array.isArray(request.messages)) {
+  ipcMain.handle(IPC.aiChat, async (event, request: AiChatRequest): Promise<void> => {
+    if (!request || typeof request.requestId !== 'string' || !Array.isArray(request.messages)) {
       throw new Error('参数非法')
     }
     const sender = event.sender
-    try {
-      await chatWithCoach(requireAiConfig(), request, {
-        onChunk: (delta) =>
-          sender.send(IPC.evtAiChunk, {
-            requestId: request.requestId,
-            delta
-          } satisfies AiChunkEvent),
-        onDone: (aborted, sources, citations, usage) =>
-          sender.send(IPC.evtAiDone, {
-            requestId: request.requestId,
-            aborted,
-            ...(sources && sources.length > 0 ? { sources } : {}),
-            ...(citations ? { citations } : {}),
-            ...(usage ? { usage } : {})
-          } satisfies AiDoneEvent)
+    const root = vaultService.currentRoot
+    if (!root) throw new Error('尚未打开知识库文件夹')
+
+    const latestUser =
+      [...request.messages].reverse().find((message) => message.role === 'user')?.content ?? ''
+    const resolved = await pluginService.resolveTrigger(root, latestUser, request.plugin ?? null)
+    if (resolved.reason) {
+      sender.send(IPC.evtAiError, {
+        requestId: request.requestId,
+        message: resolved.reason
+      } satisfies AiErrorEvent)
+      return
+    }
+
+    let pluginSlug: string | undefined
+    let pluginLayer: string | undefined
+    let effectiveRequest = request
+    if (resolved.route) {
+      pluginSlug = resolved.route.slug
+      const prompt = await pluginService.getPrompt(root, resolved.route.slug)
+      pluginLayer = buildPluginPromptLayer({
+        name: prompt.meta.name,
+        systemPrompt: prompt.systemPrompt,
+        outputTemplate: prompt.outputTemplate
       })
+      effectiveRequest = {
+        ...request,
+        messages: replaceLatestUserQuestion(request.messages, resolved.route.question)
+      }
+    }
+    const question = resolved.route?.question || latestUser
+
+    let answer = ''
+    try {
+      await chatWithCoach(
+        requireAiConfig(),
+        effectiveRequest,
+        {
+          onChunk: (delta) => {
+            answer += delta
+            sender.send(IPC.evtAiChunk, {
+              requestId: request.requestId,
+              delta
+            } satisfies AiChunkEvent)
+          },
+          onDone: (aborted, sources, citations, usage) => {
+            sender.send(IPC.evtAiDone, {
+              requestId: request.requestId,
+              aborted,
+              ...(sources && sources.length > 0 ? { sources } : {}),
+              ...(citations ? { citations } : {}),
+              ...(usage ? { usage } : {})
+            } satisfies AiDoneEvent)
+
+            const at = new Date().toISOString()
+            if (sources && sources.length > 0) {
+              void appendEvent(root, {
+                at,
+                type: 'retrieve',
+                input: question,
+                output: `命中 ${sources.length} 篇笔记`,
+                sources
+              })
+            }
+            void appendEvent(root, {
+              at,
+              type: pluginSlug ? 'plugin' : 'chat',
+              ...(pluginSlug ? { plugin: pluginSlug } : {}),
+              input: question,
+              output: answer,
+              sources: sources ?? [],
+              ...(usage ? { usage } : {})
+            })
+          }
+        },
+        { pluginLayer }
+      )
     } catch (err) {
       sender.send(IPC.evtAiError, {
         requestId: request.requestId,

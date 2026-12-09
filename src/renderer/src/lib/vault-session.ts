@@ -3,6 +3,7 @@ import { api } from '../api'
 import { useAiStore } from '../stores/aiStore'
 import { useChatPageStore } from '../stores/chatPageStore'
 import { useDocStore } from '../stores/docStore'
+import { usePluginStore } from '../stores/pluginStore'
 import { useVaultStore } from '../stores/vaultStore'
 import { refreshTitles } from './titles'
 
@@ -106,6 +107,7 @@ export async function restoreVaultSession(root: string): Promise<void> {
     useDocStore.getState().closeFile()
     useAiStore.getState().resetForVault()
     useChatPageStore.getState().resetForVault()
+    usePluginStore.getState().reset()
 
     const files = collectFilePaths(useVaultStore.getState().tree, new Set<string>())
     if (session) {

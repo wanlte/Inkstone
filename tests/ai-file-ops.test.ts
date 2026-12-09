@@ -67,6 +67,19 @@ describe('parseFileOpsPayload', () => {
     expect(result.rejected).toBe(4)
   })
 
+  it('拒绝保留目录下的路径', () => {
+    const result = parseFileOpsPayload(
+      payload([
+        { op: 'create', path: 'plugins/x.md', content: 'x' },
+        { op: 'create', path: '.kb/vault.md', content: 'x' },
+        { op: 'move', path: 'a.md', to: 'plugins/a.md' }
+      ]),
+      context({ dirs: new Set(['', '笔记', 'plugins', '.kb']) })
+    )
+    expect(result.operations).toEqual([])
+    expect(result.rejected).toBe(3)
+  })
+
   it('拒绝应用自管文件', () => {
     const result = parseFileOpsPayload(
       payload([

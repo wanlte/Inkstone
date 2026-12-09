@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs'
 import path from 'node:path'
 import type { VaultRecent, VaultSession } from '../../shared/types'
+import { readVaultMeta } from '../services/vault-meta-service'
 import { loadConfig, saveConfig } from './config'
 
 const MAX_RECENT = 8
@@ -29,11 +30,20 @@ export function listRecentVaults(): VaultRecent[] {
   const roots = [
     ...new Set([...(config.lastVault ? [config.lastVault] : []), ...(config.recentVaults ?? [])])
   ].slice(0, MAX_RECENT)
-  return roots.map((root) => ({
-    root,
-    name: path.basename(root) || root,
-    exists: isDirectory(root)
-  }))
+  return roots.map((root) => {
+    const exists = isDirectory(root)
+    if (!exists) {
+      return { root, name: path.basename(root) || root, exists }
+    }
+    const meta = readVaultMeta(root)
+    return {
+      root,
+      name: meta.name,
+      exists,
+      ...(meta.remark ? { remark: meta.remark } : {}),
+      ...(meta.intro ? { intro: meta.intro } : {})
+    }
+  })
 }
 
 export function sanitizeVaultSession(raw: unknown): VaultSession | null {

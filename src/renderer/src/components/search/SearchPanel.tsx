@@ -5,6 +5,7 @@ import { api } from '../../api'
 import { useDocStore } from '../../stores/docStore'
 import { useAiStore } from '../../stores/aiStore'
 import { SynthesisDialog } from './SynthesisDialog'
+import { ReuseDialog } from '../reuse/ReuseDialog'
 
 const SEARCH_DEBOUNCE_MS = 200
 const MAX_SYNTHESIS_NOTES = 8
@@ -33,6 +34,7 @@ export function SearchPanel(): React.JSX.Element {
   const [synthesizing, setSynthesizing] = useState(false)
   const [synthError, setSynthError] = useState('')
   const [synthesis, setSynthesis] = useState<AiSynthesisResult | null>(null)
+  const [reusePaths, setReusePaths] = useState<string[] | null>(null)
   const scopeDir = useAiStore((s) => s.scopeDir)
   const seqRef = useRef(0)
 
@@ -151,6 +153,16 @@ export function SearchPanel(): React.JSX.Element {
                       <div className="search-hit-snippet">{renderSnippet(hit)}</div>
                     )}
                   </div>
+                  <button
+                    className="search-hit-reuse"
+                    title="记入复用记录"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setReusePaths([hit.path])
+                    }}
+                  >
+                    复用
+                  </button>
                 </div>
               )
             })
@@ -164,6 +176,7 @@ export function SearchPanel(): React.JSX.Element {
           onClose={() => setSynthesis(null)}
         />
       )}
+      {reusePaths && <ReuseDialog paths={reusePaths} onClose={() => setReusePaths(null)} />}
     </div>
   )
 }

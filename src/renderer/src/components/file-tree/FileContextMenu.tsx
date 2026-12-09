@@ -65,13 +65,13 @@ export function FileContextMenu({
           <button onClick={onRename}>重命名</button>
           <button onClick={onMove}>移动到…</button>
           <div className="tree-menu-sep" />
-          <button onClick={onDelete}>移到回收站</button>
+          <button onClick={onDelete}>移入 .archive</button>
         </>
       )}
       {node?.type === 'dir' && (
         <>
           <div className="tree-menu-sep" />
-          <button onClick={onDelete}>移到回收站</button>
+          <button onClick={onDelete}>移入 .archive</button>
         </>
       )}
     </div>

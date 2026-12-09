@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { sanitizeFileStem } from '../../shared/file-name'
 import { IPC } from '../../shared/ipc'
+import { isReservedRel } from '../../shared/reserved-paths'
 import type {
   FileContent,
   IndexUpdatedEvent,
@@ -39,6 +40,10 @@ function assertMarkdown(rel: string): void {
   if (!isMarkdown(rel)) throw new Error(`只允许访问 .md 文件: ${rel}`)
 }
 
+function assertNotReserved(rel: string): void {
+  if (isReservedRel(rel)) throw new Error(`保留目录不可通过文件接口访问：${rel}`)
+}
+
 function parentDirOf(rel: string): string {
   return rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
 }
@@ -50,6 +55,7 @@ function joinRel(dir: string, name: string): string {
 export function registerFileIpc(): void {
   ipcMain.handle(IPC.fileRead, async (_event, rel: string): Promise<FileContent> => {
     assertMarkdown(rel)
+    assertNotReserved(rel)
     const root = requireRoot()
     const abs = resolveInsideVault(root, rel)
     const content = await readTextFile(abs)
@@ -60,6 +66,7 @@ export function registerFileIpc(): void {
     IPC.fileWrite,
     async (_event, rel: string, content: string, baseMtime: number | null): Promise<SaveResult> => {
       assertMarkdown(rel)
+      assertNotReserved(rel)
       const root = requireRoot()
       const abs = resolveInsideVault(root, rel)
 
@@ -102,6 +109,7 @@ export function registerFileIpc(): void {
       updateLinks: boolean
     ): Promise<RelocateResult> => {
       assertMarkdown(rel)
+      assertNotReserved(rel)
       const stem = sanitizeFileStem(newName, '')
       if (!stem) throw new Error('文件名不能为空')
       const nextRel = joinRel(parentDirOf(rel), `${stem}.md`)
@@ -118,6 +126,7 @@ export function registerFileIpc(): void {
       updateLinks: boolean
     ): Promise<RelocateResult> => {
       assertMarkdown(rel)
+      assertNotReserved(rel)
       const dir = targetDir.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '')
       const base = rel.slice(rel.lastIndexOf('/') + 1)
       return relocateFile(requireRoot(), rel, joinRel(dir, base), updateLinks)

@@ -1,8 +1,10 @@
 import type { Dirent } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
+import { isReservedRel } from '../../shared/reserved-paths'
 import type { TreeNode, VaultInfo } from '../../shared/types'
 import { isMarkdown, toRelPath } from '../lib/fs-utils'
+import { readVaultMeta } from './vault-meta-service'
 
 const collator = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' })
 
@@ -15,7 +17,7 @@ class VaultService {
 
   currentInfo(): VaultInfo | null {
     if (!this.root) return null
-    return { root: this.root, name: path.basename(this.root) }
+    return { root: this.root, name: readVaultMeta(this.root).name }
   }
 
   async open(root: string): Promise<VaultInfo> {
@@ -43,6 +45,7 @@ async function scanDir(dir: string, root: string): Promise<TreeNode[]> {
     if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
     const abs = path.join(dir, entry.name)
     if (entry.isDirectory()) {
+      if (isReservedRel(toRelPath(root, abs))) continue
       const children = await scanDir(abs, root)
       dirs.push({ type: 'dir', name: entry.name, path: toRelPath(root, abs), children })
     } else if (entry.isFile() && isMarkdown(entry.name)) {

@@ -28,11 +28,20 @@ import type {
   AiUsageReport,
   Backlink,
   DailyReviewCandidate,
+  EventAppendRequest,
+  EventQueryOptions,
   FileChangedEvent,
   FileContent,
+  ImportPreview,
   IndexUpdatedEvent,
   LearningPath,
   LinkGraph,
+  PluginDetail,
+  PluginDraftRequest,
+  PluginDraftResult,
+  PluginSummary,
+  PluginTestRequest,
+  PluginTestResult,
   QuizGrade,
   QuizQuestion,
   RelocateImpact,
@@ -43,11 +52,14 @@ import type {
   TemplateInfo,
   TitleEntry,
   TreeNode,
+  VaultCreateRequest,
   VaultInfo,
+  VaultMeta,
   VaultOpenResult,
   VaultRecent,
   VaultSession
 } from './types'
+import type { VaultEvent } from './vault-events'
 
 export const IPC = {
   vaultCurrent: 'vault:current',
@@ -57,6 +69,9 @@ export const IPC = {
   vaultSessionGet: 'vault:session-get',
   vaultSessionSave: 'vault:session-save',
   vaultTree: 'vault:tree',
+  vaultCreate: 'vault:create',
+  vaultPickDir: 'vault:pick-dir',
+  vaultUpdateMeta: 'vault:update-meta',
   fileRead: 'file:read',
   fileWrite: 'file:write',
   fileCreate: 'file:create',
@@ -94,12 +109,23 @@ export const IPC = {
   aiFileOpsApply: 'ai:file-ops-apply',
   aiFileOpsUndo: 'ai:file-ops-undo',
   aiAbort: 'ai:abort',
+  pluginsList: 'plugins:list',
+  pluginsRead: 'plugins:read',
+  pluginsToggle: 'plugins:toggle',
+  pluginsCreate: 'plugins:create',
+  pluginsDraft: 'plugins:draft',
+  pluginsUninstall: 'plugins:uninstall',
+  pluginsTestRun: 'plugins:test-run',
+  eventsAppend: 'events:append',
+  eventsQuery: 'events:query',
+  importPick: 'import:pick',
   evtTreeChanged: 'evt:tree-changed',
   evtFileChanged: 'evt:file-changed',
   evtIndexUpdated: 'evt:index-updated',
   evtAiChunk: 'evt:ai-chunk',
   evtAiDone: 'evt:ai-done',
-  evtAiError: 'evt:ai-error'
+  evtAiError: 'evt:ai-error',
+  evtPluginsChanged: 'evt:plugins-changed'
 } as const
 
 export interface Api {
@@ -111,6 +137,9 @@ export interface Api {
     getSession(root: string): Promise<VaultSession | null>
     saveSession(root: string, session: VaultSession): Promise<void>
     tree(): Promise<TreeNode[]>
+    create(request: VaultCreateRequest): Promise<string>
+    pickDir(): Promise<string | null>
+    updateMeta(meta: VaultMeta): Promise<VaultInfo>
   }
   file: {
     read(rel: string): Promise<FileContent>
@@ -137,6 +166,18 @@ export interface Api {
   }
   review: {
     dailyCandidates(): Promise<DailyReviewCandidate[]>
+  }
+  plugins: {
+    list(): Promise<PluginSummary[]>
+    read(slug: string): Promise<PluginDetail>
+    toggle(slug: string, enabled: boolean): Promise<void>
+    create(markdown: string): Promise<PluginSummary>
+    draft(request: PluginDraftRequest): Promise<PluginDraftResult>
+    uninstall(slug: string): Promise<void>
+    testRun(request: PluginTestRequest): Promise<PluginTestResult>
+  }
+  import: {
+    pick(): Promise<ImportPreview | null>
   }
   ai: {
     status(): Promise<AiStatus>
@@ -167,8 +208,11 @@ export interface Api {
     }
   }
   events: {
+    append(request: EventAppendRequest): Promise<void>
+    query(options?: EventQueryOptions): Promise<VaultEvent[]>
     onTreeChanged(cb: () => void): () => void
     onFileChanged(cb: (event: FileChangedEvent) => void): () => void
     onIndexUpdated(cb: (event: IndexUpdatedEvent) => void): () => void
+    onPluginsChanged(cb: () => void): () => void
   }
 }

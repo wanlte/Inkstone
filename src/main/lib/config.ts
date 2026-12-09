@@ -8,6 +8,7 @@ export interface AppConfig {
   lastVault?: string
   recentVaults?: string[]
   vaultSessions?: Record<string, VaultSession>
+  pluginStates?: Record<string, Record<string, boolean>>
   deepseekApiKey?: string
   deepseekBaseUrl?: string
 }

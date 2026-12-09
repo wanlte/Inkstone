@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { VaultInfo, VaultRecent } from '@shared/types'
 import { useUiStore } from '../../stores/uiStore'
+import { VaultTable } from '../vault/VaultDialogs'
 
 function PanelIcon(): React.JSX.Element {
   return (
@@ -63,6 +64,8 @@ interface Props {
   onOpenVault: () => void
   onOpenRecent: (root: string) => void
   onOpenQuickOpen: () => void
+  onNewVault: () => void
+  onEditInfo: () => void
 }
 
 export function TopBar({
@@ -70,7 +73,9 @@ export function TopBar({
   recent,
   onOpenVault,
   onOpenRecent,
-  onOpenQuickOpen
+  onOpenQuickOpen,
+  onNewVault,
+  onEditInfo
 }: Props): React.JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -120,36 +125,45 @@ export function TopBar({
         )}
         {menuOpen && info && (
           <div className="vault-menu">
-            <div className="vault-menu-label">最近打开</div>
-            {recent.length === 0 && <div className="vault-menu-empty">还没有最近记录</div>}
-            {recent.map((item) => (
+            <div className="vault-menu-label">已有知识库</div>
+            <VaultTable
+              recent={recent}
+              activeRoot={info.root}
+              onPick={(root) => {
+                setMenuOpen(false)
+                onOpenRecent(root)
+              }}
+            />
+            <div className="vault-menu-sep" />
+            <div className="vault-menu-actions">
               <button
-                key={item.root}
-                className={`vault-menu-item ${item.root === info.root ? 'active' : ''}`}
-                disabled={!item.exists || item.root === info.root}
-                title={item.root}
+                className="vault-menu-action"
                 onClick={() => {
                   setMenuOpen(false)
-                  if (item.root !== info.root) onOpenRecent(item.root)
+                  onNewVault()
                 }}
               >
-                <span className="vault-menu-name">
-                  {item.name}
-                  {!item.exists ? '（路径不存在）' : ''}
-                </span>
-                <span className="vault-menu-path">{item.root}</span>
+                新建知识库…
               </button>
-            ))}
-            <div className="vault-menu-sep" />
-            <button
-              className="vault-menu-item"
-              onClick={() => {
-                setMenuOpen(false)
-                onOpenVault()
-              }}
-            >
-              <span className="vault-menu-name">打开其他文件夹…</span>
-            </button>
+              <button
+                className="vault-menu-action"
+                onClick={() => {
+                  setMenuOpen(false)
+                  onEditInfo()
+                }}
+              >
+                当前库信息…
+              </button>
+              <button
+                className="vault-menu-action"
+                onClick={() => {
+                  setMenuOpen(false)
+                  onOpenVault()
+                }}
+              >
+                打开其他文件夹…
+              </button>
+            </div>
           </div>
         )}
       </div>

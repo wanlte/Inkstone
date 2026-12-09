@@ -16,6 +16,19 @@ export interface VaultRecent {
   root: string
   name: string
   exists: boolean
+  remark?: string
+  intro?: string
+}
+
+export interface VaultMeta {
+  name: string
+  remark: string
+  intro: string
+}
+
+export interface VaultCreateRequest {
+  dir: string
+  meta: VaultMeta
 }
 
 export interface VaultSession {
@@ -190,6 +203,7 @@ export interface AiChatRequest {
   messages: AiChatMessage[]
   pinnedSources?: string[]
   mode?: 'coach' | 'qa'
+  plugin?: string
 }
 
 export interface AiChunkEvent {
@@ -413,4 +427,71 @@ export interface AiSynthesisResult {
   uncitedParagraphs: number
   noteCount: number
   usage?: AiUsage
+}
+
+export type PluginKind = 'prompt' | 'capability'
+
+export interface PluginSummary {
+  slug: string
+  name: string
+  intro: string
+  version: string
+  triggers: string[]
+  inputFields: string[]
+  depends: string[]
+  kind: PluginKind
+  builtin: boolean
+  enabled: boolean
+  valid: boolean
+  errors: string[]
+}
+
+export interface PluginDetail extends PluginSummary {
+  markdown: string
+  systemPrompt: string
+  outputTemplate: string
+  relPath: string | null
+}
+
+export interface PluginDraftRequest {
+  name: string
+  scene: string
+  inputFields: string
+  expectedOutput: string
+  triggers: string
+}
+
+export interface PluginDraftResult {
+  markdown: string
+  usage?: AiUsage
+}
+
+export interface PluginTestRequest {
+  slug: string
+  input: string
+}
+
+export interface PluginTestResult {
+  reply: string
+  sources: string[]
+  usage?: AiUsage
+}
+
+export interface ImportPreview {
+  sourcePath: string
+  name: string
+  intro: string
+  content: string
+}
+
+export interface EventAppendRequest {
+  type: 'import' | 'reuse'
+  input: string
+  output: string
+  sources: string[]
+}
+
+export interface EventQueryOptions {
+  limit?: number
+  source?: string
 }

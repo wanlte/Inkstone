@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
+import { isReservedRel } from '../../shared/reserved-paths'
 import { hashContent, isMarkdown, readTextFile, toRelPath } from '../lib/fs-utils'
 
 const ECHO_WINDOW_MS = 1500
@@ -17,7 +18,8 @@ class VaultWatcher extends EventEmitter {
     this.watcher = watch(root, {
       ignored: (watchedPath: string) => {
         const base = path.basename(watchedPath)
-        return base.startsWith('.') || base === 'node_modules'
+        if (base.startsWith('.') || base === 'node_modules') return true
+        return isReservedRel(toRelPath(root, watchedPath))
       },
       ignoreInitial: true,
       awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 20 }
@@ -76,6 +78,7 @@ class VaultWatcher extends EventEmitter {
     if (!this.root) return
     const base = path.basename(absPath)
     if (base.startsWith('.') || base === 'node_modules') return
+    if (isReservedRel(toRelPath(this.root, absPath))) return
     this.emit('tree-changed')
   }
 
