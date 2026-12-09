@@ -4,7 +4,7 @@
 
 **你的笔记，就是你磁盘上的一个文件夹。**
 
-本地优先的 Markdown 知识库桌面应用：双向链接 + 关系图谱 + AI 学习闭环
+本地优先的 Markdown 知识库桌面应用：双向链接 + 关系图谱 + AI 学习闭环 + 插件化管家
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F?logo=electron&logoColor=white)
@@ -14,7 +14,7 @@
 
 </div>
 
-> **English** — A local-first Markdown knowledge base for the desktop. Your notes stay as plain `.md` files in a folder you own: wikilinks and a graph view for structure, plus an AI learning loop (learning paths, Feynman review, quizzes, mistake book, daily review) that only reads the files you select. No cloud, no database, no lock-in.
+> **English** — A local-first Markdown knowledge base for the desktop. Your notes stay as plain `.md` files in a folder you own: wikilinks and a graph view for structure, an AI learning loop (learning paths, Feynman review, quizzes, mistake book, daily review), a single-file plugin kernel with trigger-word routing, and a butler workflow that imports local files read-only and records where each note gets reused. No cloud, no database, no lock-in.
 >
 > Tech: Electron · React 19 · TypeScript · CodeMirror 6 · Zustand · DeepSeek
 
@@ -38,14 +38,27 @@
 - CodeMirror 6 编辑器，实时预览 Markdown
 - `[[` 触发笔记名补全，支持 `[[笔记|别名]]`
 - 格式工具栏、聚焦模式、打字机模式
-- 速记捕获对话框，随手记录后归类
+- 速记捕获对话框：一句话价值、标签、来源，产出统一模板
+
+### 统一笔记模板
+
+- 新建笔记、速记摘录、AI 综述保存、AI 创建文件、本地导入全部套用同一模板：`# 【名称】结论`、备注 / 介绍 / 标签 / 来源｜记录日期、正文四段、关联、复用记录
+- AI 批量创建文件缺少模板头时自动包裹；更新旧笔记不改动原有结构
 
 ### 结构与文件管理
 
-- 文件树右键管理：新建笔记 / 新建目录 / 重命名 / 移动 / 移入回收站
+- 文件树右键管理：新建笔记 / 新建目录 / 重命名 / 移动 / 删除
+- 删除移入**知识库内 `.archive/`**，可从文件夹手动恢复，不直接抹掉内容
 - 重命名或移动前展示**断链影响**，可选择批量修复所有引用
-- 内置模板列表，按模板新建笔记
+- 内置模板列表，作为统一模板的覆盖选项
 - 多标签页 + 按知识库保存会话（重新打开时恢复）
+
+### 知识库管理
+
+- 启动自动恢复上次打开的知识库；没有记录时弹出库选择清单
+- 库清单以表格展示名称 / 备注 / 路径，一键切换
+- 新建库向导：名称 → 备注 → 介绍 → 存放路径（路径不存在自动创建，非空目录拒绝写入）
+- 当前库信息可编辑，元数据保存在 `<库>/.kb/vault.json`
 
 ### 链接与检索
 
@@ -68,18 +81,30 @@
 - 批量文件整理计划：先给方案，确认后应用，可撤销
 - Token **用量统计**，看得见每次 AI 调用花了多少
 
+### 插件与事件
+
+- 单文件插件 `plugins/<名称>/plugin.md`：介绍、版本、触发词、输入字段、依赖、系统提示词、输出模板
+- 输入 `/触发词 问题`（兼容全角「／」）或点选插件 chip 即可路由；无命中走默认问答，qa 永远只基于库内检索并标注来源
+- creator 模式：回答五个问题由 AI 起草插件定义，本地预览确认后才创建；卸载只移入 `.disabled/`，不删除文件
+- 每次问答、插件调用、导入、复用都追加一条事件到 `<库>/.kb/events.jsonl`（只追加），对话页抽屉可按来源过滤查看
+
+### 导入与复用
+
+- 本地文件导入（.md / .txt，≤2MB）：源文件全程只读；文件名→名称、首段→介绍、绝对路径→来源、当天→记录日期，预览确认后才写入库内
+- 搜索命中行与 AI 回答来源处均可「复用」：两栏对比原文与回填后内容，确认后仅在「复用记录」追加一行，带 mtime 冲突保护
+
 ## 快速开始
 
 环境要求：Node.js ≥ 20.19（推荐 22 LTS）、pnpm。
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_NAME/local-knowledge-base.git
-cd local-knowledge-base
+git clone https://github.com/wanlte/Inkstone.git
+cd Inkstone
 pnpm install
 pnpm dev
 ```
 
-首次启动会自动生成配置文件；在左侧「学习」面板填入 DeepSeek API Key 即可开始使用 AI 功能。
+首次启动会提示选择或新建知识库，并自动生成配置文件；在左侧「学习」面板填入 DeepSeek API Key 即可开始使用 AI 功能。
 
 ## 配置 AI（DeepSeek）
 
@@ -104,14 +129,16 @@ cp .env.example .env
 
 ```text
 src/
-├── main/        主进程：窗口、IPC、知识库/文件/索引/搜索/链接/AI 服务
+├── main/        主进程：窗口、IPC、知识库/文件/索引/搜索/链接/AI/插件/事件服务
 ├── preload/     contextBridge 暴露 window.api（sandbox + contextIsolation）
-├── renderer/    React 界面：编辑器、文件树、图谱、AI 面板、聊天页
-└── shared/      主进程与渲染层共用的纯逻辑：链接解析、进度、错题本、测验、模板、用量…
+├── renderer/    React 界面：编辑器、文件树、图谱、AI 面板、聊天页、库管理
+└── shared/      主进程与渲染层共用的纯逻辑：链接解析、模板、插件解析、事件序列化、保留目录…
 
 tests/           Vitest 单元测试
 test-vault/      演示用知识库样例（纯示例内容）
 ```
+
+知识库内的 `.kb/`（元数据与事件日志）、`.archive/`（删除归档）、`plugins/`（插件定义）为保留目录，不出现在文件树、搜索与链接索引中。
 
 架构要点：渲染层不直接碰文件系统，所有读写经 `preload` 暴露的 IPC 进主进程；可测试的纯逻辑全部下沉到 `src/shared`，因此单元测试不依赖 Electron 环境。
 
@@ -124,7 +151,7 @@ pnpm typecheck   # tsc --noEmit
 pnpm test        # Vitest 全量测试
 ```
 
-当前测试规模：33 个测试文件、249 个用例，覆盖链接解析、学习进度、错题本与复习排期、模板、文件重命名迁移、AI 输出解析、配置优先级等核心逻辑。
+当前测试规模：45 个测试文件、334 个用例，覆盖链接解析、学习进度、错题本与复习排期、统一模板与复用追加、插件解析与注册、事件序列化、保留目录排除、归档删除、文件重命名迁移、AI 输出解析、配置优先级等核心逻辑。
 
 ## 隐私与数据
 
@@ -136,7 +163,7 @@ pnpm test        # Vitest 全量测试
 
 - 目前仅支持 DeepSeek 兼容接口，未做多模型适配
 - 无云同步与多设备协作，同步需自行用 git / Syncthing 等工具
-- 无插件系统，功能以内置为主
+- 插件为本机单文件定义（plugin.md），无插件市场与远程分发；事件日志只追加，暂未做压缩归档
 
 ## License
 
