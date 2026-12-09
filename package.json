@@ -2,7 +2,20 @@
   "name": "local-knowledge-base",
   "version": "0.1.0",
   "private": true,
-  "description": "本地 Markdown 知识库桌面应用（MVP）",
+  "description": "本地优先的 Markdown 知识库桌面应用：双向链接 + 关系图谱 + AI 学习闭环",
+  "license": "MIT",
+  "author": "wanlte",
+  "keywords": [
+    "electron",
+    "markdown",
+    "knowledge-base",
+    "notes",
+    "pkm",
+    "local-first",
+    "second-brain",
+    "ai",
+    "deepseek"
+  ],
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
