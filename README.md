@@ -7,6 +7,7 @@
 本地优先的 Markdown 知识库桌面应用：双向链接 + 关系图谱 + AI 学习闭环 + 插件化管家
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
+![Release](https://img.shields.io/github/v/release/wanlte/Inkstone)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F?logo=electron&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)
@@ -95,7 +96,9 @@
 
 ## 快速开始
 
-环境要求：Node.js ≥ 20.19（推荐 22 LTS）、pnpm。
+直接下载安装（Windows x64）：[最新 Release](https://github.com/wanlte/Inkstone/releases/latest)。安装包未签名，首次运行 SmartScreen 会提示。
+
+从源码运行：环境要求 Node.js ≥ 20.19（推荐 22 LTS）、pnpm。
 
 ```bash
 git clone https://github.com/wanlte/Inkstone.git
