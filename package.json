@@ -7,7 +7,7 @@
   "author": "wanlte",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wanlte/---.git"
+    "url": "git+https://github.com/wanlte/Inkstone.git"
   },
   "packageManager": "pnpm@12.16.1",
   "keywords": [
