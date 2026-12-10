@@ -45,7 +45,18 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Package and publish release
+      - name: Package
+        run: pnpm exec electron-builder --win nsis --publish never
+
+      - name: Publish release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm exec electron-builder --win nsis --publish always
+        run: |
+          tag="$GITHUB_REF_NAME"
+          files=(release/*-setup.exe release/*.blockmap release/latest.yml)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" "${files[@]}" --title "$tag" --generate-notes
+          fi

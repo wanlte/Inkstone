@@ -26,4 +26,3 @@ nsis:
 
 publish:
   provider: github
-  releaseType: release
