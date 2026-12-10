@@ -153,6 +153,21 @@ pnpm test        # Vitest 全量测试
 
 当前测试规模：45 个测试文件、334 个用例，覆盖链接解析、学习进度、错题本与复习排期、统一模板与复用追加、插件解析与注册、事件序列化、保留目录排除、归档删除、文件重命名迁移、AI 输出解析、配置优先级等核心逻辑。
 
+## 打包与发布
+
+```bash
+pnpm dist:win    # 构建并产出 Windows 安装包到 release/
+```
+
+推送 `v*` 标签会触发 GitHub Actions（`.github/workflows/release.yml`）：校验 tag 与 `package.json` 版本一致 → 类型检查与全量测试 → 打包 NSIS 安装包 → 发布到 GitHub Release。
+
+```bash
+pnpm version patch        # 或 minor / major：改版本号并打 tag
+git push --follow-tags
+```
+
+安装包暂未做代码签名，首次运行时 SmartScreen 会提示；图标使用 Electron 默认图标，放入 `build/icon.png`（≥256px）后自动替换。
+
 ## 隐私与数据
 
 - 笔记与索引全部保存在你选择的本地目录，应用不做任何上传
