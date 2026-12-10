@@ -1,0 +1,29 @@
+appId: com.wanlte.inkstone
+productName: Inkstone
+copyright: Copyright © 2026 wanlte
+
+directories:
+  output: release
+
+files:
+  - out/**/*
+  - "!**/*.map"
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ${name}-${version}-${arch}-setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Inkstone
+
+publish:
+  provider: github
+  releaseType: release

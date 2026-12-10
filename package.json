@@ -5,6 +5,11 @@
   "description": "本地优先的 Markdown 知识库桌面应用：双向链接 + 关系图谱 + AI 学习闭环",
   "license": "MIT",
   "author": "wanlte",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wanlte/---.git"
+  },
+  "packageManager": "pnpm@12.16.1",
   "keywords": [
     "electron",
     "markdown",
@@ -22,7 +27,8 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dist:win": "pnpm build && electron-builder --win nsis"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -51,6 +57,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.1",
