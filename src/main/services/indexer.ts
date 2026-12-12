@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { isManagedFile } from '../../shared/app-files'
+import { isMarkdownFile } from '../../shared/file-kind'
 import { listMarkdownFiles, readTextFile } from '../lib/fs-utils'
 import { linkIndex } from './link-index'
 import { searchIndex } from './search-index'
@@ -7,6 +8,8 @@ import { searchIndex } from './search-index'
 const READ_CONCURRENCY = 32
 
 export function indexUpsert(rel: string, content: string): void {
+  // 双链/搜索索引只收录 .md 笔记；html 页面不进索引
+  if (!isMarkdownFile(rel)) return
   if (isManagedFile(rel)) {
     indexRemove(rel)
     return

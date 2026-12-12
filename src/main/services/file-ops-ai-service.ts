@@ -10,6 +10,7 @@ import {
   summarizeContentChange
 } from '../../shared/ai-file-ops'
 import { ensureNoteTemplate } from '../../shared/note-template'
+import { isHtmlFile } from '../../shared/file-kind'
 import { buildContextQuery, rankContextCandidates, trimHistory } from '../../shared/ai-context'
 import { IPC } from '../../shared/ipc'
 import type {
@@ -27,7 +28,7 @@ import { broadcast } from '../lib/broadcast'
 import {
   fileMtime,
   hashContent,
-  listMarkdownFiles,
+  listSupportedFiles,
   readTextFile,
   resolveInsideVault,
   writeTextFileAtomic
@@ -61,13 +62,14 @@ const FILE_OPS_SYSTEM_PROMPT = `你是「本地知识库」应用里的文件操
    - move：重命名或移动笔记。path 是原路径，to 是新路径，目标位置不能已有同名笔记；引用它的 [[链接]] 应用会自动更新，你不用处理。
 4. 不要删除笔记；应用受管理的文件不会出现在清单里，也不要尝试操作它们。
 5. 修改时保留笔记里有价值的内容，除非用户明确要求删减；新建或改写时用 [[笔记路径]] 关联相关笔记，路径同样必须真实存在。
-6. content 一律使用简体中文 Markdown，写完整、可直接落盘。新建笔记按统一模板书写：
+6. .md 笔记的 content 一律使用简体中文 Markdown，写完整、可直接落盘。新建笔记按统一模板书写：
    - 首行 \`# 【笔记名称】一句结论\`（结论没有就只写 \`# 【笔记名称】\`）；
    - 接着是元数据行：\`备注：…\`、\`介绍：…\`、\`标签：#a #b\`、\`来源：… ｜ 记录日期：YYYY-MM-DD\`（没有的字段留空值）；
    - \`## 正文\` 下保留四个条目：\`- 核心观点：\`、\`- 关键细节（代码 / 数据 / 步骤）：\`、\`- 适用场景：\`、\`- 局限与反例：\`；
    - 最后是 \`## 关联\`（\`- 相关笔记：[[路径]]\`）与 \`## 复用记录\`。
    缺模板头的 create 内容应用时会自动补齐；不要给 update 的旧笔记强行套模板。
-7. 只输出一个 JSON 对象，不要输出任何其他文字或 Markdown 代码块。
+7. 也可以操作清单中的 .html 页面：create/update 的 content 必须是完整、可直接打开的独立 HTML 文档（内联 CSS 与 JavaScript，尽量不依赖外网资源，不引用本地相对路径的子文件）；.html 不使用笔记模板、不使用 [[链接]]；append 对 .html 仅在用户明确要求时使用。move 不能改变文件类型（.md 与 .html 不能互转）。
+8. 只输出一个 JSON 对象，不要输出任何其他文字或 Markdown 代码块。
 
 JSON 结构：
 {"reply":"给用户的简短说明","operations":[{"op":"create|update|append|move","path":"笔记路径","to":"仅 move 使用","content":"仅 create/update/append 使用","reason":"一句话说明为什么这样改"}]}`
@@ -150,11 +152,12 @@ function buildNotePrompt(
 
   for (const candidate of candidates.slice(0, MAX_LISTED_NOTES)) {
     const title = baseName(candidate.rel)
+    const kindTag = isHtmlFile(candidate.rel) ? '｜HTML 页面' : ''
     const content = candidate.content
     if (content !== null && content.length <= MAX_FULL_FILE_CHARS && content.length <= remaining) {
       remaining -= content.length
       fullTextPaths.add(candidate.rel)
-      noteLines.push(`- ${candidate.rel}｜${title}｜全文已提供`)
+      noteLines.push(`- ${candidate.rel}｜${title}${kindTag}｜全文已提供`)
       fullSections.push(`=== 笔记：${candidate.rel} ===\n${content}`)
       continue
     }
@@ -162,11 +165,11 @@ function buildNotePrompt(
       const excerpt = content.replace(/\s+/g, ' ').trim().slice(0, MAX_EXCERPT_CHARS)
       remaining -= excerpt.length
       noteLines.push(
-        `- ${candidate.rel}｜${title}｜仅摘要，可追加或移动，不可整篇改写｜${excerpt || '（空笔记）'}`
+        `- ${candidate.rel}｜${title}${kindTag}｜仅摘要，可追加或移动，不可整篇改写｜${excerpt || '（空笔记）'}`
       )
       continue
     }
-    noteLines.push(`- ${candidate.rel}｜${title}｜未提供内容，可追加或移动，不可整篇改写`)
+    noteLines.push(`- ${candidate.rel}｜${title}${kindTag}｜未提供内容，可追加或移动，不可整篇改写`)
   }
 
   return {
@@ -184,7 +187,9 @@ async function enrichOperations(
     const next: AiFileOpSuggestion = { ...op }
     try {
       if (op.kind === 'create') {
-        next.summary = `新建笔记（${lineCount(op.content ?? '')} 行）`
+        next.summary = isHtmlFile(op.path)
+          ? `新建 HTML 页面（${lineCount(op.content ?? '')} 行）`
+          : `新建笔记（${lineCount(op.content ?? '')} 行）`
       } else if (op.kind === 'update') {
         const abs = resolveInsideVault(root, op.path)
         const before = await readTextFile(abs)
@@ -216,10 +221,10 @@ export async function planFileOps(
     throw new Error('参数非法')
   }
   const scopeDir = request.scopeDir.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
-  const scopeFiles = (await listMarkdownFiles(root, scopeDir)).filter((rel) =>
+  const scopeFiles = (await listSupportedFiles(root, scopeDir)).filter((rel) =>
     inFileOpsScope(rel, scopeDir)
   )
-  if (scopeFiles.length === 0) throw new Error('当前范围内没有 .md 笔记，无法执行文件操作')
+  if (scopeFiles.length === 0) throw new Error('当前范围内没有 .md 笔记或 .html 页面，无法执行文件操作')
 
   const existingPaths = new Set(scopeFiles)
   const dirs = await collectDirs(root, scopeDir)
@@ -362,7 +367,11 @@ export async function applyFileOps(
           skipped++
           continue
         }
-        const created = await createNote(root, rel, ensureNoteTemplate(rel, content, todayString()))
+        const created = await createNote(
+          root,
+          rel,
+          isHtmlFile(rel) ? content : ensureNoteTemplate(rel, content, todayString())
+        )
         changes.push({ kind: 'create', rel: created.rel, content: created.content })
         files.add(created.rel)
         continue

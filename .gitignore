@@ -34,3 +34,17 @@ secrets.json
 学习进度.md
 .obsidian/
 .trash/
+
+# 设计与验证产物（本地留存，不入库）
+design/
+.workbuddy/
+*.miora
+
+# 测试用的样本文档（本地体验，不入库）
+test-vault/*.pdf
+test-vault/*.docx
+test-vault/*.pptx
+test-vault/*.doc
+test-vault/*.ppt
+test-vault/*.xls
+test-vault/*.xlsx

@@ -6,8 +6,9 @@ import type { FileChangedEvent, IndexUpdatedEvent } from '../shared/types'
 import { registerIpcHandlers } from './ipc'
 import { broadcast } from './lib/broadcast'
 import { ensureConfigFile, loadConfig } from './lib/config'
-import { readTextFile } from './lib/fs-utils'
+import { isMarkdownFile, readTextFile } from './lib/fs-utils'
 import { rememberVault } from './lib/vault-history'
+import { initChatSessionService } from './services/chat-session-service'
 import { indexRemove, indexUpsert, rebuildIndexes } from './services/indexer'
 import { initUsageService } from './services/usage-service'
 import { vaultService } from './services/vault-service'
@@ -66,7 +67,7 @@ function forwardWatcherEvents(): void {
 
 async function handleFileAdded(rel: string): Promise<void> {
   const root = vaultService.currentRoot
-  if (!root) return
+  if (!root || !isMarkdownFile(rel)) return
   try {
     indexUpsert(rel, await readTextFile(path.join(root, rel)))
   } catch {
@@ -100,6 +101,7 @@ if (isDev || app.requestSingleInstanceLock()) {
   void app.whenReady().then(async () => {
     ensureConfigFile()
     initUsageService(app.getPath('userData'))
+    initChatSessionService(app.getPath('userData'))
     registerIpcHandlers()
     forwardWatcherEvents()
     await openLastVault()

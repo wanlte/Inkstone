@@ -43,6 +43,14 @@ export interface FileContent {
   mtime: number
 }
 
+/** 只读文档的二进制内容，通过 IPC 结构化克隆传输 */
+export interface BinaryFileContent {
+  rel: string
+  data: ArrayBuffer
+  mtime: number
+  size: number
+}
+
 export type SaveResult = { status: 'ok'; mtime: number } | { status: 'conflict' }
 
 export interface FileChangedEvent {
@@ -174,6 +182,7 @@ export type AiUsageKind =
   | 'grade'
   | 'feynman'
   | 'draft'
+  | 'ppt-outline'
 
 export interface AiChatMessage {
   role: AiRole
@@ -182,6 +191,16 @@ export interface AiChatMessage {
   citations?: AiCitationSummary
   usage?: AiUsage
   fileOps?: AiFileOpSuggestion[]
+}
+
+/** AI 对话的一个历史会话，按知识库持久化 */
+export interface ChatSessionRecord {
+  id: string
+  title: string
+  scope: 'note' | 'folder' | 'vault'
+  messages: AiChatMessage[]
+  createdAt: number
+  updatedAt: number
 }
 
 export interface AiCitationSummary {
@@ -426,6 +445,28 @@ export interface AiSynthesisResult {
   citedSources: string[]
   uncitedParagraphs: number
   noteCount: number
+  usage?: AiUsage
+}
+
+/** AI 生成 PPT 的请求：主题 + 页数 + 可选参考笔记 */
+export interface AiPptRequest {
+  topic: string
+  slideCount: number
+  /** 可选：从知识库笔记汲取素材（相对路径） */
+  paths?: string[]
+}
+
+/** 单页幻灯片大纲 */
+export interface AiPptSlide {
+  title: string
+  bullets: string[]
+}
+
+/** AI 返回的 PPT 结构化大纲 */
+export interface AiPptOutline {
+  title: string
+  subtitle: string
+  slides: AiPptSlide[]
   usage?: AiUsage
 }
 

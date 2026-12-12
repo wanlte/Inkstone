@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { isDocumentFile, isHtmlFile } from '@shared/file-kind'
 import type { TreeNode } from '@shared/types'
 import { api } from '../../api'
 import { splitManagedNodes } from '../../lib/tree-managed'
@@ -11,6 +12,8 @@ import { FolderLinkDialog } from './FolderLinkDialog'
 
 interface Props {
   nodes: TreeNode[]
+  /** 由外部（侧栏「新建」菜单）请求打开新建对话框；token 变化即触发一次 */
+  createRequest?: { kind: 'new-note' | 'new-dir'; token: number } | null
 }
 
 interface MenuState {
@@ -22,17 +25,26 @@ interface MenuState {
 
 type DialogState =
   | { kind: 'new-note'; dirRel: string }
+  | { kind: 'new-html'; dirRel: string }
   | { kind: 'new-dir'; dirRel: string }
   | { kind: 'rename'; node: TreeNode }
   | { kind: 'move'; node: TreeNode }
 
 const MANAGED_KEY = '__managed__'
 
+function docBadge(path: string): string | null {
+  const lower = path.toLowerCase()
+  if (lower.endsWith('.pdf')) return 'PDF'
+  if (lower.endsWith('.docx')) return 'WORD'
+  if (lower.endsWith('.pptx')) return 'PPT'
+  return null
+}
+
 function parentDirOf(rel: string): string {
   return rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
 }
 
-export function FileTree({ nodes }: Props): React.JSX.Element {
+export function FileTree({ nodes, createRequest }: Props): React.JSX.Element {
   const activePath = useDocStore((s) => s.path)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
     () => new Set([MANAGED_KEY])
@@ -44,6 +56,14 @@ export function FileTree({ nodes }: Props): React.JSX.Element {
   const [notice, setNotice] = useState('')
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const { regular, managed } = splitManagedNodes(nodes)
+
+  // 外部「新建」菜单请求：新建到当前打开笔记所在目录，无则落在根目录
+  useEffect(() => {
+    if (!createRequest) return
+    const dirRel = activePath ? parentDirOf(activePath) : ''
+    if (createRequest.kind === 'new-note') setDialog({ kind: 'new-note', dirRel })
+    else setDialog({ kind: 'new-dir', dirRel })
+  }, [createRequest, activePath])
 
   const showNotice = (message: string): void => {
     setNotice(message)
@@ -132,7 +152,11 @@ export function FileTree({ nodes }: Props): React.JSX.Element {
           onClick={() => void useDocStore.getState().openFile(node.path)}
           onContextMenu={(event) => openNodeMenu(event, node)}
         >
-          {node.name.replace(/\.md$/i, '')}
+          <span className="tree-file-name">
+            {isDocumentFile(node.path) ? node.name : node.name.replace(/\.md$/i, '')}
+          </span>
+          {isHtmlFile(node.path) && <span className="tree-html-badge">HTML</span>}
+          {docBadge(node.path) && <span className="tree-doc-badge">{docBadge(node.path)}</span>}
         </div>
       )
     })
@@ -160,7 +184,9 @@ export function FileTree({ nodes }: Props): React.JSX.Element {
     <div className="tree" onContextMenu={openRootMenu}>
       {notice && <div className="tree-notice">{notice}</div>}
       {regular.length === 0 && managed.length === 0 ? (
-        <div className="tree-empty">这个文件夹里没有 .md 文件</div>
+        <div className="tree-empty">
+          这个文件夹里没有可打开的文件（.md / .html / .pdf / .docx / .pptx）
+        </div>
       ) : (
         <>
           {renderNodes(regular, 0)}
@@ -203,6 +229,11 @@ export function FileTree({ nodes }: Props): React.JSX.Element {
             setMenu(null)
             setDialog({ kind: 'new-note', dirRel })
           }}
+          onNewHtml={() => {
+            const dirRel = menu.dirRel
+            setMenu(null)
+            setDialog({ kind: 'new-html', dirRel })
+          }}
           onNewDir={() => {
             const dirRel = menu.dirRel
             setMenu(null)
@@ -240,6 +271,13 @@ export function FileTree({ nodes }: Props): React.JSX.Element {
       {dialog?.kind === 'new-note' && (
         <FileOpDialog
           kind="new-note"
+          dirRel={dialog.dirRel}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'new-html' && (
+        <FileOpDialog
+          kind="new-html"
           dirRel={dialog.dirRel}
           onClose={() => setDialog(null)}
         />

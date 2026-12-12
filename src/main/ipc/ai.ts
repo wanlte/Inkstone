@@ -23,6 +23,8 @@ import type {
   AiLinkSuggestRequest,
   AiLinkSuggestResult,
   AiNoteDraft,
+  AiPptOutline,
+  AiPptRequest,
   AiQuizRequest,
   AiStatus,
   AiSynthesizeRequest,
@@ -65,6 +67,7 @@ import {
   planFileOps,
   undoFileOps
 } from '../services/file-ops-ai-service'
+import { generatePptOutline } from '../services/ppt-service'
 import { getUsageReport } from '../services/usage-service'
 import { vaultService } from '../services/vault-service'
 import { appendEvent } from '../services/event-service'
@@ -304,6 +307,16 @@ export function registerAiIpc(): void {
         throw new Error('参数非法')
       }
       return synthesizeNotes(requireAiConfig(), request)
+    }
+  )
+
+  ipcMain.handle(
+    IPC.aiGeneratePpt,
+    (_event, request: AiPptRequest): Promise<AiPptOutline> => {
+      if (!request || typeof request.topic !== 'string' || !request.topic.trim()) {
+        throw new Error('演示主题不能为空')
+      }
+      return generatePptOutline(requireAiConfig(), request)
     }
   )
 

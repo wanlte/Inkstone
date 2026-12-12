@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AiConfigInfo, AiKeySource, TreeNode } from '@shared/types'
 import { useAiStore } from '../../stores/aiStore'
+import { useUiStore } from '../../stores/uiStore'
 import { useVaultStore } from '../../stores/vaultStore'
 import { ChatView } from './ChatView'
 import { FeynmanView } from './FeynmanView'
@@ -66,9 +67,6 @@ export function AiPanel(): React.JSX.Element {
   const [tab, setTab] = useState<StudyTab>(() =>
     useAiStore.getState().currentNode ? 'chat' : 'today'
   )
-  const [keyPanelOpen, setKeyPanelOpen] = useState(false)
-  const [keyInput, setKeyInput] = useState('')
-  const [saveError, setSaveError] = useState<string | null>(null)
 
   useEffect(() => {
     void useAiStore.getState().init()
@@ -83,21 +81,7 @@ export function AiPanel(): React.JSX.Element {
 
   const dirOptions = useMemo(() => [{ path: '', label: '根目录' }, ...collectDirs(tree, '')], [tree])
   const hasKey = Boolean(status?.hasKey)
-  const showKeyBox = status !== null && (!hasKey || keyPanelOpen)
   const statusHint = keySourceHint(status?.keySource ?? null, configInfo)
-
-  const handleSaveKey = async (): Promise<void> => {
-    const key = keyInput.trim()
-    if (!key) return
-    try {
-      await useAiStore.getState().saveKey(key)
-      setKeyInput('')
-      setKeyPanelOpen(false)
-      setSaveError(null)
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : String(err))
-    }
-  }
 
   const openNodeChat = (): void => setTab('chat')
 
@@ -122,67 +106,24 @@ export function AiPanel(): React.JSX.Element {
           <button
             className={`study-key-chip ${hasKey ? 'ok' : ''}`}
             title={status?.model ? `DeepSeek 模型：${status.model}` : 'DeepSeek 配置'}
-            onClick={() => setKeyPanelOpen((open) => !open)}
-            disabled={!status}
+            onClick={() => useUiStore.getState().openSettings('ai')}
           >
             <span className={`study-status-dot ${hasKey ? 'ok' : ''}`} />
             {status ? (hasKey ? '已连接' : '配置 Key') : '读取中'}
           </button>
         </div>
 
-        {showKeyBox && (
-          <div className="study-key-box">
-            <div className="ai-key-title">DeepSeek API Key</div>
-            <input
-              className="ai-input"
-              type="password"
-              placeholder="sk-…"
-              value={keyInput}
-              onChange={(event) => setKeyInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) void handleSaveKey()
-              }}
-            />
-            <div className="study-key-actions">
-              <button onClick={() => void handleSaveKey()} disabled={!keyInput.trim()}>
-                保存
-              </button>
-              {hasKey && (
-                <button
-                  onClick={() => {
-                    setKeyPanelOpen(false)
-                    setKeyInput('')
-                  }}
-                >
-                  取消
-                </button>
-              )}
-              <button onClick={() => void useAiStore.getState().openConfig()}>配置文件</button>
-            </div>
-            <div className="ai-hint">
-              Key 只保存在本机用户配置中，不写入知识库，也不会暴露给页面脚本。
-            </div>
-            {saveError && <div className="ai-error">{saveError}</div>}
-          </div>
+        {statusHint && (
+          <div className="ai-hint">{statusHint}</div>
         )}
 
-        {hasKey && !showKeyBox && (
-          <details className="study-key-detail">
-            <summary>Key 来源与配置</summary>
-            {statusHint && <div className="ai-hint">{statusHint}</div>}
-            <div className="study-key-detail-actions">
-              <button
-                onClick={() => {
-                  setKeyInput('')
-                  setKeyPanelOpen(true)
-                }}
-              >
-                更换 Key
-              </button>
-              <button onClick={() => void useAiStore.getState().clearKey()}>清除 Key</button>
-              <button onClick={() => void useAiStore.getState().openConfig()}>配置文件</button>
-            </div>
-          </details>
+        {!hasKey && status && (
+          <button
+            className="study-key-open-settings"
+            onClick={() => useUiStore.getState().openSettings('ai')}
+          >
+            前往设置配置 API Key
+          </button>
         )}
       </div>
 

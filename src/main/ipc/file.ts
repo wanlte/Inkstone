@@ -1,8 +1,12 @@
+import { existsSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
 import { ipcMain } from 'electron'
+import { isDocumentFile, isViewableFile } from '../../shared/file-kind'
 import { sanitizeFileStem } from '../../shared/file-name'
 import { IPC } from '../../shared/ipc'
 import { isReservedRel } from '../../shared/reserved-paths'
 import type {
+  BinaryFileContent,
   FileContent,
   IndexUpdatedEvent,
   RelocateImpact,
@@ -14,7 +18,7 @@ import { broadcast } from '../lib/broadcast'
 import {
   fileMtime,
   hashContent,
-  isMarkdown,
+  isSupportedFile,
   readTextFile,
   resolveInsideVault,
   writeTextFileAtomic
@@ -36,8 +40,20 @@ function requireRoot(): string {
   return root
 }
 
-function assertMarkdown(rel: string): void {
-  if (!isMarkdown(rel)) throw new Error(`只允许访问 .md 文件: ${rel}`)
+function assertSupported(rel: string): void {
+  if (!isSupportedFile(rel)) throw new Error(`只允许访问 .md / .html 文件: ${rel}`)
+}
+
+/** 只读文档上限：80MB，避免异常大文件阻塞 IPC 与渲染进程 */
+const MAX_DOCUMENT_BYTES = 80 * 1024 * 1024
+
+function assertDocument(rel: string): void {
+  if (!isDocumentFile(rel)) throw new Error(`不是可预览的文档: ${rel}`)
+}
+
+/** 重命名/移动允许所有可见文件（含只读文档），写入仍只限可编辑文本 */
+function assertViewable(rel: string): void {
+  if (!isViewableFile(rel)) throw new Error(`不支持该文件: ${rel}`)
 }
 
 function assertNotReserved(rel: string): void {
@@ -54,7 +70,7 @@ function joinRel(dir: string, name: string): string {
 
 export function registerFileIpc(): void {
   ipcMain.handle(IPC.fileRead, async (_event, rel: string): Promise<FileContent> => {
-    assertMarkdown(rel)
+    assertSupported(rel)
     assertNotReserved(rel)
     const root = requireRoot()
     const abs = resolveInsideVault(root, rel)
@@ -63,9 +79,80 @@ export function registerFileIpc(): void {
   })
 
   ipcMain.handle(
+    IPC.fileReadBinary,
+    async (_event, rel: string): Promise<BinaryFileContent> => {
+      assertDocument(rel)
+      assertNotReserved(rel)
+      const root = requireRoot()
+      const abs = resolveInsideVault(root, rel)
+      const buf = await readFile(abs)
+      if (buf.byteLength > MAX_DOCUMENT_BYTES) {
+        throw new Error(`文档超过 ${Math.round(MAX_DOCUMENT_BYTES / 1024 / 1024)}MB，无法在应用内预览`)
+      }
+      // 复制为独立 ArrayBuffer，避免 Node Buffer 池化内存被复用
+      const data = new Uint8Array(buf.byteLength)
+      data.set(buf)
+      return { rel, data: data.buffer, mtime: await fileMtime(abs), size: buf.byteLength }
+    }
+  )
+
+  // 覆盖式改写需要写入中文，pdf-lib 必须嵌入 TTF 字体；从系统读取，避免打包 10MB 字库
+  ipcMain.handle(IPC.fileSystemFont, async (): Promise<ArrayBuffer | null> => {
+    const candidates =
+      process.platform === 'win32'
+        ? ['C:\\Windows\\Fonts\\simhei.ttf', 'C:\\Windows\\Fonts\\simsun.ttc']
+        : process.platform === 'darwin'
+          ? ['/System/Library/Fonts/PingFang.ttc', '/System/Library/Fonts/STHeiti Medium.ttc']
+          : ['/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc']
+    for (const fontPath of candidates) {
+      try {
+        if (!existsSync(fontPath)) continue
+        const buf = await readFile(fontPath)
+        const out = new Uint8Array(buf.byteLength)
+        out.set(buf)
+        return out.buffer
+      } catch {
+        // 尝试下一个候选
+      }
+    }
+    return null
+  })
+
+  ipcMain.handle(
+    IPC.fileWriteBinary,
+    async (_event, rel: string, data: ArrayBuffer, baseMtime: number | null): Promise<SaveResult> => {
+      assertDocument(rel)
+      assertNotReserved(rel)
+      const buffer = Buffer.from(data)
+      if (buffer.byteLength > MAX_DOCUMENT_BYTES) {
+        throw new Error(`文档超过 ${Math.round(MAX_DOCUMENT_BYTES / 1024 / 1024)}MB，无法写入`)
+      }
+      const root = requireRoot()
+      const abs = resolveInsideVault(root, rel)
+
+      if (baseMtime !== null) {
+        try {
+          const currentMtime = await fileMtime(abs)
+          if (Math.abs(currentMtime - baseMtime) > 0.5) return { status: 'conflict' }
+        } catch {
+          // 文件已不存在：按新建处理
+        }
+      }
+
+      vaultWatcher.markWriting(rel)
+      await writeFile(abs, buffer)
+      // 二进制内容不进全文索引；用内容 hash 抑制 watcher 自写回声
+      vaultWatcher.noteSelfWrite(rel, hashContent(buffer.toString('base64')))
+      broadcast(IPC.evtTreeChanged)
+
+      return { status: 'ok', mtime: await fileMtime(abs) }
+    }
+  )
+
+  ipcMain.handle(
     IPC.fileWrite,
     async (_event, rel: string, content: string, baseMtime: number | null): Promise<SaveResult> => {
-      assertMarkdown(rel)
+      assertSupported(rel)
       assertNotReserved(rel)
       const root = requireRoot()
       const abs = resolveInsideVault(root, rel)
@@ -108,11 +195,12 @@ export function registerFileIpc(): void {
       newName: string,
       updateLinks: boolean
     ): Promise<RelocateResult> => {
-      assertMarkdown(rel)
+      assertViewable(rel)
       assertNotReserved(rel)
       const stem = sanitizeFileStem(newName, '')
       if (!stem) throw new Error('文件名不能为空')
-      const nextRel = joinRel(parentDirOf(rel), `${stem}.md`)
+      const ext = rel.slice(rel.lastIndexOf('.'))
+      const nextRel = joinRel(parentDirOf(rel), `${stem}${ext}`)
       return relocateFile(requireRoot(), rel, nextRel, updateLinks)
     }
   )
@@ -125,7 +213,7 @@ export function registerFileIpc(): void {
       targetDir: string,
       updateLinks: boolean
     ): Promise<RelocateResult> => {
-      assertMarkdown(rel)
+      assertViewable(rel)
       assertNotReserved(rel)
       const dir = targetDir.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '')
       const base = rel.slice(rel.lastIndexOf('/') + 1)

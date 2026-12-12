@@ -6,6 +6,7 @@ interface Props {
   y: number
   node: TreeNode | null
   onNewNote: () => void
+  onNewHtml: () => void
   onNewDir: () => void
   onRename: () => void
   onMove: () => void
@@ -21,6 +22,7 @@ export function FileContextMenu({
   y,
   node,
   onNewNote,
+  onNewHtml,
   onNewDir,
   onRename,
   onMove,
@@ -52,6 +54,7 @@ export function FileContextMenu({
       {(node === null || node.type === 'dir') && (
         <>
           <button onClick={onNewNote}>新建笔记</button>
+          <button onClick={onNewHtml}>新建 HTML 页面</button>
           <button onClick={onNewDir}>新建文件夹</button>
           <div className="tree-menu-sep" />
           <button onClick={onAiLinks}>AI 自动链接…</button>

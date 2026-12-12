@@ -6,14 +6,28 @@ import { useAiStore } from '../../stores/aiStore'
 import { useDocStore } from '../../stores/docStore'
 import { usePluginStore } from '../../stores/pluginStore'
 import { useUiStore } from '../../stores/uiStore'
+import { useVaultStore } from '../../stores/vaultStore'
 import { totalsText } from '../../lib/usage-format'
 import { UsageLine } from '../ai/UsageLine'
 import { AiFileOpsCard } from './AiFileOpsCard'
+import { HtmlPreviewCard } from './HtmlPreviewCard'
 import { PluginCreatorDialog } from './PluginCreatorDialog'
 import { PluginDrawer } from './PluginDrawer'
 import { ReuseDialog } from '../reuse/ReuseDialog'
 
 const md = new MarkdownIt({ html: false, linkify: false, breaks: true })
+
+/** 提取回复中的 ```html 围栏代码块，供沙箱预览 */
+function extractHtmlBlocks(content: string): string[] {
+  const blocks: string[] = []
+  const pattern = /```html[ \t]*\r?\n([\s\S]*?)\r?\n```/gi
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(content)) !== null) {
+    const code = match[1]?.trim() ?? ''
+    if (code) blocks.push(code)
+  }
+  return blocks
+}
 
 const SCOPES: { value: ChatScope; label: string }[] = [
   { value: 'note', label: '当前笔记' },
@@ -39,6 +53,23 @@ const EXAMPLES: Record<ChatScope, string[]> = {
   ]
 }
 
+const SCOPE_LABEL: Record<ChatScope, string> = {
+  note: '笔记',
+  folder: '文件夹',
+  vault: '全库'
+}
+
+function sessionTimeText(at: number): string {
+  const diff = Date.now() - at
+  const minute = 60_000
+  if (diff < minute) return '刚刚'
+  if (diff < 60 * minute) return `${Math.floor(diff / minute)} 分钟前`
+  if (diff < 24 * 60 * minute) return `${Math.floor(diff / (60 * minute))} 小时前`
+  const date = new Date(at)
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${date.getMonth() + 1}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 export function ChatPage(): React.JSX.Element {
   const scope = useChatPageStore((s) => s.scope)
   const messages = useChatPageStore((s) => s.messages)
@@ -53,8 +84,16 @@ export function ChatPage(): React.JSX.Element {
   const hasKey = useAiStore((s) => s.status?.hasKey ?? null)
   const plugins = usePluginStore((s) => s.plugins)
   const activeSlug = usePluginStore((s) => s.activeSlug)
+  const mainView = useUiStore((s) => s.mainView)
+  const chatSplit = useUiStore((s) => s.chatSplit)
+  const inSplit = mainView === 'editor' && chatSplit
+  const sessions = useChatPageStore((s) => s.sessions)
+  const activeId = useChatPageStore((s) => s.activeId)
+  const vaultRoot = useChatPageStore((s) => s.vaultRoot)
+  const currentRoot = useVaultStore((s) => s.info?.root) ?? null
   const [text, setText] = useState('')
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [sessionsOpen, setSessionsOpen] = useState(false)
   const [creatorOpen, setCreatorOpen] = useState(false)
   const [reusePaths, setReusePaths] = useState<string[] | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -64,7 +103,11 @@ export function ChatPage(): React.JSX.Element {
     void useChatPageStore.getState().loadUsage()
     void useAiStore.getState().init()
     void usePluginStore.getState().load()
-  }, [])
+    if (currentRoot && vaultRoot !== currentRoot) {
+      void useChatPageStore.getState().initSessions(currentRoot)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentRoot])
 
   useEffect(() => {
     const el = listRef.current
@@ -83,6 +126,14 @@ export function ChatPage(): React.JSX.Element {
 
   const htmlCache = useMemo(
     () => messages.map((message) => (message.role === 'assistant' ? md.render(message.content) : '')),
+    [messages]
+  )
+
+  const htmlBlocksCache = useMemo(
+    () =>
+      messages.map((message) =>
+        message.role === 'assistant' ? extractHtmlBlocks(message.content) : []
+      ),
     [messages]
   )
 
@@ -116,6 +167,16 @@ export function ChatPage(): React.JSX.Element {
     inputRef.current?.focus()
   }
 
+  const toggleLayout = (): void => {
+    if (inSplit) {
+      useUiStore.getState().setChatSplit(false)
+      useUiStore.getState().setMainView('chat')
+    } else {
+      useUiStore.getState().setMainView('editor')
+      useUiStore.getState().setChatSplit(true)
+    }
+  }
+
   return (
     <div className="chat-page">
       <div className="chat-page-head">
@@ -134,6 +195,34 @@ export function ChatPage(): React.JSX.Element {
             ))}
           </div>
           <span className="spacer" />
+          <button
+            className="chat-layout-btn"
+            title="开始新对话，当前对话会保留在历史会话里"
+            onClick={() => {
+              useChatPageStore.getState().newSession()
+              setSessionsOpen(false)
+            }}
+          >
+            ＋ 新对话
+          </button>
+          <button
+            className={`chat-layout-btn${sessionsOpen ? ' active' : ''}`}
+            title="查看历史会话，可切换或删除"
+            onClick={() => setSessionsOpen((open) => !open)}
+          >
+            会话{sessions.length > 0 ? `（${sessions.length}）` : ''}
+          </button>
+          <button
+            className="chat-layout-btn"
+            title={
+              inSplit
+                ? '切换为全屏对话'
+                : '切换为并排对话：左侧继续查看和编辑笔记'
+            }
+            onClick={toggleLayout}
+          >
+            {inSplit ? '⛶ 全屏' : '◫ 并排'}
+          </button>
           {messages.length > 0 && (
             <button
               className="chat-clear-btn"
@@ -160,6 +249,57 @@ export function ChatPage(): React.JSX.Element {
           )}
         </div>
       </div>
+
+      {sessionsOpen && (
+        <div className="chat-session-panel">
+          <div className="chat-session-panel-head">
+            <span>历史会话</span>
+            <span className="spacer" />
+            <button className="chat-session-close" onClick={() => setSessionsOpen(false)}>
+              收起
+            </button>
+          </div>
+          {sessions.length === 0 ? (
+            <div className="chat-session-empty">还没有历史会话，发送消息后会自动保存。</div>
+          ) : (
+            <div className="chat-session-list">
+              {sessions.map((session) => (
+                <div
+                  key={session.id}
+                  className={`chat-session-item${session.id === activeId ? ' active' : ''}`}
+                  onClick={() => {
+                    useChatPageStore.getState().switchSession(session.id)
+                    setSessionsOpen(false)
+                  }}
+                >
+                  <div className="chat-session-item-main">
+                    <div className="chat-session-item-title" title={session.title}>
+                      {session.title}
+                    </div>
+                    <div className="chat-session-item-meta">
+                      {SCOPE_LABEL[session.scope]} · {session.messages.length} 条 ·{' '}
+                      {sessionTimeText(session.updatedAt)}
+                      {session.id === activeId ? ' · 当前' : ''}
+                    </div>
+                  </div>
+                  <button
+                    className="chat-session-delete"
+                    title="删除这个会话"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      if (window.confirm(`删除会话「${session.title}」？对话记录将被移除，不可恢复。`)) {
+                        useChatPageStore.getState().deleteSession(session.id)
+                      }
+                    }}
+                  >
+                    删除
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="chat-plugin-bar">
         <button
@@ -243,6 +383,10 @@ export function ChatPage(): React.JSX.Element {
               ) : (
                 <div className="chat-user-text">{message.content}</div>
               )}
+              {message.role === 'assistant' &&
+                (htmlBlocksCache[index] ?? []).map((code, blockIndex) => (
+                  <HtmlPreviewCard key={blockIndex} html={code} />
+                ))}
               {message.role === 'assistant' && message.citations && (
                 <div className="ai-citation-summary">
                   引用 {message.citations.cited}/参考 {message.citations.total}，未引用{' '}

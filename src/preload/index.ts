@@ -23,6 +23,10 @@ const api: Api = {
   },
   file: {
     read: (rel) => ipcRenderer.invoke(IPC.fileRead, rel),
+    readBinary: (rel) => ipcRenderer.invoke(IPC.fileReadBinary, rel),
+    writeBinary: (rel, data, baseMtime) =>
+      ipcRenderer.invoke(IPC.fileWriteBinary, rel, data, baseMtime),
+    systemFont: () => ipcRenderer.invoke(IPC.fileSystemFont),
     write: (rel, content, baseMtime) => ipcRenderer.invoke(IPC.fileWrite, rel, content, baseMtime),
     create: (rel, content) => ipcRenderer.invoke(IPC.fileCreate, rel, content),
     mkdir: (rel) => ipcRenderer.invoke(IPC.fileMkdir, rel),
@@ -61,6 +65,10 @@ const api: Api = {
   import: {
     pick: () => ipcRenderer.invoke(IPC.importPick)
   },
+  chatSessions: {
+    load: (root) => ipcRenderer.invoke(IPC.chatSessionsLoad, root),
+    save: (root, sessions) => ipcRenderer.invoke(IPC.chatSessionsSave, root, sessions)
+  },
   ai: {
     status: () => ipcRenderer.invoke(IPC.aiStatus),
     setKey: (key) => ipcRenderer.invoke(IPC.aiSetKey, key),
@@ -74,6 +82,7 @@ const api: Api = {
     gradeQuiz: (request) => ipcRenderer.invoke(IPC.aiGradeQuiz, request),
     feynman: (request) => ipcRenderer.invoke(IPC.aiFeynman, request),
     synthesize: (request) => ipcRenderer.invoke(IPC.aiSynthesize, request),
+    generatePpt: (request) => ipcRenderer.invoke(IPC.aiGeneratePpt, request),
     usageReport: () => ipcRenderer.invoke(IPC.aiUsageReport),
     folderLinksPreview: (dir) => ipcRenderer.invoke(IPC.aiFolderLinksPreview, dir),
     folderLinksApply: (request) => ipcRenderer.invoke(IPC.aiFolderLinksApply, request),

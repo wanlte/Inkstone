@@ -21,15 +21,19 @@ import type {
   AiLinkSuggestRequest,
   AiLinkSuggestResult,
   AiNoteDraft,
+  AiPptOutline,
+  AiPptRequest,
   AiQuizRequest,
   AiStatus,
   AiSynthesizeRequest,
   AiSynthesisResult,
   AiUsageReport,
   Backlink,
+  ChatSessionRecord,
   DailyReviewCandidate,
   EventAppendRequest,
   EventQueryOptions,
+  BinaryFileContent,
   FileChangedEvent,
   FileContent,
   ImportPreview,
@@ -73,6 +77,9 @@ export const IPC = {
   vaultPickDir: 'vault:pick-dir',
   vaultUpdateMeta: 'vault:update-meta',
   fileRead: 'file:read',
+  fileReadBinary: 'file:read-binary',
+  fileWriteBinary: 'file:write-binary',
+  fileSystemFont: 'file:system-font',
   fileWrite: 'file:write',
   fileCreate: 'file:create',
   fileMkdir: 'file:mkdir',
@@ -99,6 +106,7 @@ export const IPC = {
   aiGenerateQuiz: 'ai:generate-quiz',
   aiGradeQuiz: 'ai:grade-quiz',
   aiFeynman: 'ai:feynman',
+  aiGeneratePpt: 'ai:generate-ppt',
   aiSynthesize: 'ai:synthesize',
   aiUsageReport: 'ai:usage-report',
   aiFolderLinksPreview: 'ai:folder-links-preview',
@@ -109,6 +117,8 @@ export const IPC = {
   aiFileOpsApply: 'ai:file-ops-apply',
   aiFileOpsUndo: 'ai:file-ops-undo',
   aiAbort: 'ai:abort',
+  chatSessionsLoad: 'chat:sessions-load',
+  chatSessionsSave: 'chat:sessions-save',
   pluginsList: 'plugins:list',
   pluginsRead: 'plugins:read',
   pluginsToggle: 'plugins:toggle',
@@ -143,6 +153,9 @@ export interface Api {
   }
   file: {
     read(rel: string): Promise<FileContent>
+    readBinary(rel: string): Promise<BinaryFileContent>
+    writeBinary(rel: string, data: ArrayBuffer, baseMtime: number | null): Promise<SaveResult>
+    systemFont(): Promise<ArrayBuffer | null>
     write(rel: string, content: string, baseMtime: number | null): Promise<SaveResult>
     create(rel: string, content: string): Promise<FileContent>
     mkdir(rel: string): Promise<void>
@@ -179,6 +192,10 @@ export interface Api {
   import: {
     pick(): Promise<ImportPreview | null>
   }
+  chatSessions: {
+    load(root: string): Promise<ChatSessionRecord[]>
+    save(root: string, sessions: ChatSessionRecord[]): Promise<void>
+  }
   ai: {
     status(): Promise<AiStatus>
     setKey(key: string | null): Promise<AiStatus>
@@ -192,6 +209,7 @@ export interface Api {
     gradeQuiz(request: AiGradeRequest): Promise<QuizGrade>
     feynman(request: AiFeynmanRequest): Promise<AiFeynmanResult>
     synthesize(request: AiSynthesizeRequest): Promise<AiSynthesisResult>
+    generatePpt(request: AiPptRequest): Promise<AiPptOutline>
     usageReport(): Promise<AiUsageReport>
     folderLinksPreview(dir: string): Promise<AiFolderLinkPreview>
     folderLinksApply(request: AiFolderLinkApplyRequest): Promise<AiFolderLinkApplyResult>

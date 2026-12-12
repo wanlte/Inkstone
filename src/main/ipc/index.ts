@@ -1,4 +1,5 @@
 import { registerAiIpc } from './ai'
+import { registerChatIpc } from './chat'
 import { registerEventsIpc } from './events'
 import { registerFileIpc } from './file'
 import { registerImportIpc } from './import'
@@ -18,6 +19,7 @@ export function registerIpcHandlers(): void {
   registerTemplateIpc()
   registerImportIpc()
   registerAiIpc()
+  registerChatIpc()
   registerPluginsIpc()
   registerEventsIpc()
 }

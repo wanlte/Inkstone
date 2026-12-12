@@ -1,4 +1,5 @@
 import { isManagedFile } from './app-files'
+import { isMarkdownFile, isSupportedFile } from './file-kind'
 import { hasReservedSegment } from './reserved-paths'
 import type { AiFileOpSuggestion } from './types'
 
@@ -33,7 +34,7 @@ export function normalizeFileOpPath(value: unknown): string | null {
   if (raw.includes('\0') || /[:*?"<>|]/.test(raw)) return null
   const segments = raw.split('/')
   if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return null
-  if (raw.length <= 3 || !raw.toLowerCase().endsWith('.md')) return null
+  if (raw.length <= 3 || !isSupportedFile(raw)) return null
   if (isManagedFile(raw)) return null
   if (hasReservedSegment(raw)) return null
   return raw
@@ -80,6 +81,7 @@ function parseOperation(
     const from = normalizeFileOpPath(record.path)
     const to = normalizeFileOpPath(record.to)
     if (!from || !to || from === to) return null
+    if (isMarkdownFile(from) !== isMarkdownFile(to)) return null
     if (!inFileOpsScope(from, scopeDir) || !inFileOpsScope(to, scopeDir)) return null
     if (!context.existingPaths.has(from) || context.existingPaths.has(to)) return null
     if (!context.dirs.has(parentOf(to))) return null

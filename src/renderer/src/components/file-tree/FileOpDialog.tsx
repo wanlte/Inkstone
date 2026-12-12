@@ -15,15 +15,36 @@ interface BaseProps {
 
 type Props =
   | (BaseProps & { kind: 'new-note'; dirRel: string })
+  | (BaseProps & { kind: 'new-html'; dirRel: string })
   | (BaseProps & { kind: 'new-dir'; dirRel: string })
   | (BaseProps & { kind: 'rename'; node: TreeNode })
   | (BaseProps & { kind: 'move'; node: TreeNode; nodes: TreeNode[] })
 
 const DIALOG_TITLES: Record<Props['kind'], string> = {
   'new-note': '新建笔记',
+  'new-html': '新建 HTML 页面',
   'new-dir': '新建文件夹',
   rename: '重命名笔记',
   move: '移动笔记'
+}
+
+function buildHtmlSkeleton(title: string): string {
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${title}</title>
+<style>
+  body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 2rem; line-height: 1.7; }
+</style>
+</head>
+<body>
+  <h1>${title}</h1>
+  <p>在这里编写页面内容，或让 AI 对话帮你生成。</p>
+</body>
+</html>
+`
 }
 
 function parentDirOf(rel: string): string {
@@ -31,7 +52,7 @@ function parentDirOf(rel: string): string {
 }
 
 function baseNameOf(rel: string): string {
-  return rel.slice(rel.lastIndexOf('/') + 1).replace(/\.md$/i, '')
+  return rel.slice(rel.lastIndexOf('/') + 1).replace(/\.(md|html?)$/i, '')
 }
 
 function collectDirs(nodes: TreeNode[]): string[] {
@@ -116,14 +137,19 @@ export function FileOpDialog(props: Props): React.JSX.Element {
       setError('文件名不能为空')
       return
     }
-    const dirRel = props.kind === 'new-note' ? props.dirRel : ''
-    const rel = dirRel ? `${dirRel}/${stem}.md` : `${stem}.md`
+    const isHtml = props.kind === 'new-html'
+    const dirRel =
+      props.kind === 'new-note' || props.kind === 'new-html' ? props.dirRel : ''
+    const fileName = `${stem}${isHtml ? '.html' : '.md'}`
+    const rel = dirRel ? `${dirRel}/${fileName}` : fileName
 
     setSaving(true)
     setError(null)
     try {
-      let content = buildNoteTemplate({ name: stem, date: todayString() })
-      if (templatePath) {
+      let content = isHtml
+        ? buildHtmlSkeleton(stem)
+        : buildNoteTemplate({ name: stem, date: todayString() })
+      if (!isHtml && templatePath) {
         const template = templates.find((item) => item.path === templatePath)
         if (template) {
           const data = await api.file.read(template.path)
@@ -178,7 +204,8 @@ export function FileOpDialog(props: Props): React.JSX.Element {
     try {
       const result =
         relocateKind === 'rename'
-          ? await api.file.rename(relocatePath, name, updateLinks)
+          ? // 主进程会按原文件类型补扩展名，这里去掉用户输入里多余的扩展名
+            await api.file.rename(relocatePath, name.trim().replace(/\.[^./\\]+$/, ''), updateLinks)
           : await api.file.move(relocatePath, targetDir, updateLinks)
       useDocStore.getState().retargetFile(relocatePath, result.rel, result.mtime)
       if (result.updated > 0) {
@@ -196,7 +223,7 @@ export function FileOpDialog(props: Props): React.JSX.Element {
 
   const handleSubmit = (): void => {
     if (saving) return
-    if (props.kind === 'new-note') void createNote()
+    if (props.kind === 'new-note' || props.kind === 'new-html') void createNote()
     else if (props.kind === 'new-dir') void createDir()
     else void relocate()
   }
@@ -234,6 +261,23 @@ export function FileOpDialog(props: Props): React.JSX.Element {
             {templates.length === 0 && (
               <div className="op-hint">在知识库的「模板」文件夹放入 .md 后，可在这里选择骨架。</div>
             )}
+          </>
+        )}
+
+        {props.kind === 'new-html' && (
+          <>
+            <div className="op-path">位置：{props.dirRel || '知识库根目录'}</div>
+            <input
+              className="ai-input"
+              placeholder="页面名称（自动加 .html）"
+              autoFocus
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) handleSubmit()
+              }}
+            />
+            <div className="op-hint">创建后默认打开预览，可切「源码」编辑，或让 AI 对话帮你生成内容。</div>
           </>
         )}
 

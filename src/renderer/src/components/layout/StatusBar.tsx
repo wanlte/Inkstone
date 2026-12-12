@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { isReadOnlyDoc } from '@shared/file-kind'
 import { countText } from '@shared/text-stats'
 import { useDocStore, type DocStatus } from '../../stores/docStore'
 import { useUiStore } from '../../stores/uiStore'
@@ -16,6 +17,8 @@ export function StatusBar(): React.JSX.Element {
   const path = useDocStore((s) => s.path)
   const content = useDocStore((s) => s.content)
   const status = useDocStore((s) => s.status)
+  const activeKind = useDocStore((s) => s.activeKind)
+  const isDoc = isReadOnlyDoc(activeKind)
   const viewMode = useUiStore((s) => s.viewMode)
   const focusMode = useUiStore((s) => s.focusMode)
   const typewriter = useUiStore((s) => s.typewriter)
@@ -34,7 +37,8 @@ export function StatusBar(): React.JSX.Element {
       {path && status !== 'idle' && status !== 'saved' && (
         <span className="statusbar-item">{STATUS_TEXT[status]}</span>
       )}
-      {path && (
+      {path && isDoc && <span className="statusbar-item">只读文档</span>}
+      {path && !isDoc && (
         <span className="statusbar-item">
           {counts.words} 词 · {counts.chars} 字符
         </span>

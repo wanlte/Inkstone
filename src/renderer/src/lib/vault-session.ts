@@ -107,6 +107,7 @@ export async function restoreVaultSession(root: string): Promise<void> {
     useDocStore.getState().closeFile()
     useAiStore.getState().resetForVault()
     useChatPageStore.getState().resetForVault()
+    void useChatPageStore.getState().initSessions(root)
     usePluginStore.getState().reset()
 
     const files = collectFilePaths(useVaultStore.getState().tree, new Set<string>())

@@ -17,7 +17,9 @@ import {
   fileMtime,
   hashContent,
   isMarkdown,
-  listMarkdownFiles,
+  isSupportedFile,
+  isViewableFile,
+  listSupportedFiles,
   readTextFile,
   resolveInsideVault,
   writeTextFileAtomic
@@ -84,9 +86,9 @@ async function moveToArchive(root: string, rel: string, abs: string): Promise<vo
   if (await pathExists(target)) {
     const stamp = archiveStamp()
     const name = segments[segments.length - 1]
-    const archived = name.toLowerCase().endsWith('.md')
-      ? `${name.slice(0, -3)}-${stamp}.md`
-      : `${name}-${stamp}`
+    const dot = name.lastIndexOf('.')
+    const archived =
+      dot > 0 ? `${name.slice(0, dot)}-${stamp}${name.slice(dot)}` : `${name}-${stamp}`
     target = path.join(parentDir, archived)
   }
   await renamePath(abs, target)
@@ -98,7 +100,9 @@ export async function createNote(
   content: string
 ): Promise<FileContent> {
   const normalized = normalizeRel(rel)
-  if (!normalized || !isMarkdown(normalized)) throw new Error('笔记必须使用 .md 扩展名')
+  if (!normalized || !isSupportedFile(normalized)) {
+    throw new Error('文件必须使用 .md 或 .html 扩展名')
+  }
   assertNotReserved(normalized)
   const abs = resolveInsideVault(root, normalized)
   if (!(await isDirectory(path.dirname(abs)))) throw new Error('目标文件夹不存在')
@@ -150,8 +154,11 @@ export async function relocateFile(
 ): Promise<RelocateResult> {
   const fromRel = normalizeRel(rel)
   const toRel = normalizeRel(nextRel)
-  if (!fromRel || !toRel || !isMarkdown(fromRel) || !isMarkdown(toRel)) {
-    throw new Error('只能移动或重命名 .md 笔记')
+  if (!fromRel || !toRel || !isViewableFile(fromRel) || !isViewableFile(toRel)) {
+    throw new Error('只能移动或重命名笔记、HTML 页面或文档文件')
+  }
+  if (isMarkdown(fromRel) !== isMarkdown(toRel)) {
+    throw new Error('不能通过移动或重命名改变文件类型')
   }
   assertNotReserved(fromRel)
   assertNotReserved(toRel)
@@ -166,7 +173,8 @@ export async function relocateFile(
   }
   await ensureTargetFree(toAbs)
 
-  const content = await readTextFile(fromAbs)
+  // 只读文档不参与文本索引与引用改写，避免把二进制当文本读取
+  const content = isSupportedFile(fromRel) ? await readTextFile(fromAbs) : ''
   const references = linkIndex.referencesTo(fromRel)
   const affectedReferences = references.filter((ref) => linkWouldBreak(ref.link.target, toRel))
 
@@ -227,9 +235,9 @@ export async function trashEntry(root: string, rel: string): Promise<void> {
 
   let removedFiles: string[] = []
   if (info.isDirectory()) {
-    removedFiles = await listMarkdownFiles(root, normalized)
+    removedFiles = await listSupportedFiles(root, normalized)
   } else if (info.isFile()) {
-    if (!isMarkdown(normalized)) throw new Error('只能删除 .md 笔记或文件夹')
+    if (!isSupportedFile(normalized)) throw new Error('只能删除 .md 笔记、.html 页面或文件夹')
     removedFiles = [normalized]
   } else {
     throw new Error('无法删除该条目')

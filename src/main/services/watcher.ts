@@ -2,7 +2,13 @@ import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import { isReservedRel } from '../../shared/reserved-paths'
-import { hashContent, isMarkdown, readTextFile, toRelPath } from '../lib/fs-utils'
+import {
+  hashContent,
+  isSupportedFile,
+  isViewableFile,
+  readTextFile,
+  toRelPath
+} from '../lib/fs-utils'
 
 const ECHO_WINDOW_MS = 1500
 
@@ -62,7 +68,7 @@ class VaultWatcher extends EventEmitter {
   }
 
   private handleStructural(absPath: string, kind: 'add' | 'unlink'): void {
-    if (!isMarkdown(absPath)) return
+    if (!isViewableFile(absPath)) return
     const rel = this.relOf(absPath)
     if (!rel || this.isEcho(rel)) return
     if (kind === 'unlink') {
@@ -83,7 +89,7 @@ class VaultWatcher extends EventEmitter {
   }
 
   private async handleChange(absPath: string): Promise<void> {
-    if (!isMarkdown(absPath)) return
+    if (!isSupportedFile(absPath)) return
     const rel = this.relOf(absPath)
     if (!rel || this.isEcho(rel)) return
     try {

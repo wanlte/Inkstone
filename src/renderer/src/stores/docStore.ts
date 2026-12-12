@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { docKindOf, isDocumentFile, type DocKind } from '@shared/file-kind'
 import { api } from '../api'
 import { nextTabAfterClose } from './doc-tab-utils'
 import { useUiStore } from './uiStore'
@@ -19,6 +20,11 @@ interface DocBuffer {
   status: DocStatus
 }
 
+interface BinaryBuffer {
+  data: ArrayBuffer
+  mtime: number
+}
+
 interface DocState {
   path: string | null
   content: string
@@ -31,6 +37,12 @@ interface DocState {
   revealLine: number | null
   indexRev: number
   tabs: DocTab[]
+  /** 当前活动文件的类型；只读文档也复用同一套 tab/path */
+  activeKind: DocKind
+  /** 当前只读文档的二进制内容，仅 PDF/Word/PPT 时有值 */
+  binaryData: ArrayBuffer | null
+  /** 二进制内容变更计数，查看器据此重挂载 */
+  binaryRev: number
   openFile: (rel: string, line?: number) => Promise<void>
   restoreTabs: (rels: string[], active: string | null) => Promise<void>
   switchTab: (rel: string) => Promise<void>
@@ -38,6 +50,8 @@ interface DocState {
   closeTabsUnder: (prefix: string) => Promise<void>
   retargetFile: (oldRel: string, newRel: string, mtime: number) => void
   onEditorChange: (text: string) => void
+  /** 保存只读文档的编辑结果（PDF 编辑），写入磁盘并刷新查看器 */
+  saveBinaryDoc: (rel: string, data: ArrayBuffer) => Promise<{ ok: boolean; error?: string }>
   save: () => Promise<void>
   reloadFromDisk: () => Promise<void>
   overwriteWithLocal: () => Promise<void>
@@ -54,6 +68,7 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null
 let openSeq = 0
 
 const buffers = new Map<string, DocBuffer>()
+const binaryBuffers = new Map<string, BinaryBuffer>()
 
 function clearSaveTimer(): void {
   if (saveTimer !== null) {
@@ -77,10 +92,32 @@ export const useDocStore = create<DocState>((set, get) => {
   }
 
   const activate = (rel: string, line: number | null): void => {
+    const bin = binaryBuffers.get(rel)
+    if (bin) {
+      set((state) => ({
+        path: rel,
+        activeKind: docKindOf(rel),
+        binaryData: bin.data,
+        binaryRev: state.binaryRev + 1,
+        content: '',
+        savedContent: '',
+        mtime: bin.mtime,
+        dirty: false,
+        status: 'idle',
+        externalRev: state.externalRev + 1,
+        lastError: null,
+        revealLine: null
+      }))
+      return
+    }
+
     const buf = buffers.get(rel)
     if (!buf) return
     set((state) => ({
       path: rel,
+      activeKind: docKindOf(rel),
+      binaryData: null,
+      binaryRev: state.binaryRev + 1,
       content: buf.content,
       savedContent: buf.savedContent,
       mtime: buf.mtime,
@@ -171,6 +208,9 @@ export const useDocStore = create<DocState>((set, get) => {
     revealLine: null,
     indexRev: 0,
     tabs: [],
+    activeKind: 'markdown',
+    binaryData: null,
+    binaryRev: 0,
 
     async openFile(rel, line) {
       useUiStore.getState().setMainView('editor')
@@ -185,6 +225,27 @@ export const useDocStore = create<DocState>((set, get) => {
       clearSaveTimer()
       if (!(await flushActive())) return
       if (seq !== openSeq) return
+
+      // 只读文档：走二进制通道，不进入文本缓冲与自动保存
+      if (isDocumentFile(rel)) {
+        if (binaryBuffers.has(rel)) {
+          activate(rel, null)
+          return
+        }
+        try {
+          const result = await api.file.readBinary(rel)
+          if (seq !== openSeq) return
+          binaryBuffers.set(rel, { data: result.data, mtime: result.mtime })
+          set((state) => ({
+            tabs: [...state.tabs, { path: rel, dirty: false, status: 'idle' }]
+          }))
+          activate(rel, null)
+        } catch (err) {
+          if (seq !== openSeq) return
+          set({ lastError: `打开文档失败：${String(err)}` })
+        }
+        return
+      }
 
       if (buffers.has(rel)) {
         activate(rel, line ?? null)
@@ -223,16 +284,23 @@ export const useDocStore = create<DocState>((set, get) => {
       const seq = ++openSeq
       clearSaveTimer()
       const loaded: { path: string; content: string; mtime: number }[] = []
+      const loadedBinary: { path: string; data: ArrayBuffer; mtime: number }[] = []
       for (const rel of rels) {
         try {
-          const data = await api.file.read(rel)
-          if (seq !== openSeq) return
-          loaded.push({ path: rel, content: data.content, mtime: data.mtime })
+          if (isDocumentFile(rel)) {
+            const data = await api.file.readBinary(rel)
+            if (seq !== openSeq) return
+            loadedBinary.push({ path: rel, data: data.data, mtime: data.mtime })
+          } else {
+            const data = await api.file.read(rel)
+            if (seq !== openSeq) return
+            loaded.push({ path: rel, content: data.content, mtime: data.mtime })
+          }
         } catch {
           // 恢复时文件已不存在，跳过该标签
         }
       }
-      if (seq !== openSeq || loaded.length === 0) return
+      if (seq !== openSeq || (loaded.length === 0 && loadedBinary.length === 0)) return
 
       for (const item of loaded) {
         buffers.set(item.path, {
@@ -243,18 +311,27 @@ export const useDocStore = create<DocState>((set, get) => {
           status: 'idle'
         })
       }
-      const activeItem = loaded.find((item) => item.path === active) ?? loaded[0]
-      if (!activeItem) return
+      for (const item of loadedBinary) {
+        binaryBuffers.set(item.path, { data: item.data, mtime: item.mtime })
+      }
+
+      const paths = [...loaded.map((item) => item.path), ...loadedBinary.map((item) => item.path)]
+      const activePath = active !== null && paths.includes(active) ? active : paths[0]
+      const activeText = loaded.find((item) => item.path === activePath)
+      const activeBin = loadedBinary.find((item) => item.path === activePath)
       set((state) => ({
-        tabs: loaded.map((item) => ({
-          path: item.path,
+        tabs: paths.map((path) => ({
+          path,
           dirty: false,
           status: 'idle' as DocStatus
         })),
-        path: activeItem.path,
-        content: activeItem.content,
-        savedContent: activeItem.content,
-        mtime: activeItem.mtime,
+        path: activePath,
+        activeKind: docKindOf(activePath),
+        binaryData: activeBin?.data ?? null,
+        binaryRev: activeBin ? state.binaryRev + 1 : state.binaryRev,
+        content: activeText?.content ?? '',
+        savedContent: activeText?.content ?? '',
+        mtime: activeText?.mtime ?? activeBin?.mtime ?? null,
         dirty: false,
         status: 'idle',
         externalRev: state.externalRev + 1,
@@ -266,7 +343,7 @@ export const useDocStore = create<DocState>((set, get) => {
     async switchTab(rel) {
       useUiStore.getState().setMainView('editor')
       if (get().path === rel) return
-      if (!buffers.has(rel)) return
+      if (!buffers.has(rel) && !binaryBuffers.has(rel)) return
       const seq = ++openSeq
       clearSaveTimer()
       if (!(await flushActive())) return
@@ -276,11 +353,12 @@ export const useDocStore = create<DocState>((set, get) => {
 
     async closeTab(rel) {
       const buf = buffers.get(rel)
-      if (!buf) return
+      const binary = binaryBuffers.get(rel)
+      if (!buf && !binary) return
       const wasActive = get().path === rel
       if (wasActive) clearSaveTimer()
 
-      if (buf.dirty) {
+      if (buf?.dirty) {
         const result = await saveBuffer(rel)
         if (result === 'conflict' || result === 'error') return
       }
@@ -288,6 +366,7 @@ export const useDocStore = create<DocState>((set, get) => {
       const paths = get().tabs.map((tab) => tab.path)
       const next = nextTabAfterClose(paths, rel)
       buffers.delete(rel)
+      binaryBuffers.delete(rel)
       set({ tabs: get().tabs.filter((tab) => tab.path !== rel) })
 
       if (!wasActive) {
@@ -314,6 +393,28 @@ export const useDocStore = create<DocState>((set, get) => {
 
     retargetFile(oldRel, newRel, mtime) {
       if (oldRel === newRel) return
+
+      const binary = binaryBuffers.get(oldRel)
+      if (binary) {
+        binaryBuffers.delete(oldRel)
+        binaryBuffers.set(newRel, { ...binary, mtime })
+        const wasActive = get().path === oldRel
+        set((state) => ({
+          tabs: state.tabs.map((tab) => (tab.path === oldRel ? { ...tab, path: newRel } : tab)),
+          ...(wasActive
+            ? {
+                path: newRel,
+                activeKind: docKindOf(newRel),
+                mtime,
+                binaryRev: state.binaryRev + 1,
+                revealLine: null,
+                lastError: null
+              }
+            : {})
+        }))
+        return
+      }
+
       const buf = buffers.get(oldRel)
       if (!buf) return
 
@@ -357,6 +458,27 @@ export const useDocStore = create<DocState>((set, get) => {
       scheduleSave()
     },
 
+    async saveBinaryDoc(rel, data) {
+      const bin = binaryBuffers.get(rel)
+      const baseMtime = bin?.mtime ?? null
+      try {
+        const result = await api.file.writeBinary(rel, data, baseMtime)
+        if (result.status === 'conflict') {
+          return { ok: false, error: '文件已被外部修改，请重新打开后再试' }
+        }
+        const nextBuffer: BinaryBuffer = { data, mtime: result.mtime }
+        binaryBuffers.set(rel, nextBuffer)
+        set((state) => ({
+          binaryData: state.path === rel ? data : state.binaryData,
+          binaryRev: state.path === rel ? state.binaryRev + 1 : state.binaryRev,
+          mtime: state.path === rel ? result.mtime : state.mtime
+        }))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    },
+
     async save() {
       clearSaveTimer()
       const { path } = get()
@@ -368,7 +490,7 @@ export const useDocStore = create<DocState>((set, get) => {
 
     async reloadFromDisk() {
       const { path } = get()
-      if (!path) return
+      if (!path || isDocumentFile(path)) return
       try {
         const data = await api.file.read(path)
         const buf = buffers.get(path)
@@ -402,7 +524,7 @@ export const useDocStore = create<DocState>((set, get) => {
 
     async overwriteWithLocal() {
       const { path, content } = get()
-      if (!path) return
+      if (!path || isDocumentFile(path)) return
       try {
         const result = await api.file.write(path, content, null)
         if (result.status !== 'ok') return
@@ -430,6 +552,8 @@ export const useDocStore = create<DocState>((set, get) => {
     },
 
     async handleExternalChange(rel) {
+      // 只读文档不参与文本变更检测；外部改动由 watcher 的 tree-changed 刷新
+      if (binaryBuffers.has(rel)) return
       if (get().path === rel) {
         try {
           const data = await api.file.read(rel)
@@ -505,6 +629,19 @@ export const useDocStore = create<DocState>((set, get) => {
     },
 
     async refreshBufferFromDisk(rel) {
+      if (binaryBuffers.has(rel)) {
+        const result = await api.file.readBinary(rel)
+        binaryBuffers.set(rel, { data: result.data, mtime: result.mtime })
+        if (get().path === rel) {
+          set((state) => ({
+            binaryData: result.data,
+            binaryRev: state.binaryRev + 1,
+            mtime: result.mtime,
+            externalRev: state.externalRev + 1
+          }))
+        }
+        return
+      }
       if (!buffers.has(rel)) return
       const data = await api.file.read(rel)
       const buf = buffers.get(rel)
@@ -547,8 +684,12 @@ export const useDocStore = create<DocState>((set, get) => {
       clearSaveTimer()
       openSeq++
       buffers.clear()
+      binaryBuffers.clear()
       set((state) => ({
         path: null,
+        activeKind: 'markdown',
+        binaryData: null,
+        binaryRev: state.binaryRev + 1,
         content: '',
         savedContent: '',
         mtime: null,

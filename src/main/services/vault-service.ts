@@ -3,7 +3,7 @@ import { readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { isReservedRel } from '../../shared/reserved-paths'
 import type { TreeNode, VaultInfo } from '../../shared/types'
-import { isMarkdown, toRelPath } from '../lib/fs-utils'
+import { isViewableFile, toRelPath } from '../lib/fs-utils'
 import { readVaultMeta } from './vault-meta-service'
 
 const collator = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' })
@@ -48,7 +48,7 @@ async function scanDir(dir: string, root: string): Promise<TreeNode[]> {
       if (isReservedRel(toRelPath(root, abs))) continue
       const children = await scanDir(abs, root)
       dirs.push({ type: 'dir', name: entry.name, path: toRelPath(root, abs), children })
-    } else if (entry.isFile() && isMarkdown(entry.name)) {
+    } else if (entry.isFile() && isViewableFile(entry.name)) {
       files.push({ type: 'file', name: entry.name, path: toRelPath(root, abs) })
     }
   }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { opKey } from '@shared/ai-file-ops'
+import { isHtmlFile } from '@shared/file-kind'
 import type { AiFileOpKind, AiFileOpSuggestion, AiFileOpsApplyItem } from '@shared/types'
 import { api } from '../../api'
 import { refreshTitles } from '../../lib/titles'
@@ -39,6 +40,7 @@ interface Props {
 export function AiFileOpsCard({ ops }: Props): React.JSX.Element {
   const [checked, setChecked] = useState<boolean[]>(() => ops.map(() => true))
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set())
+  const [previewed, setPreviewed] = useState<ReadonlySet<number>>(new Set())
   const [applied, setApplied] = useState(false)
   const [undone, setUndone] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -61,6 +63,15 @@ export function AiFileOpsCard({ ops }: Props): React.JSX.Element {
 
   const toggleExpand = (index: number): void => {
     setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(index)) next.delete(index)
+      else next.add(index)
+      return next
+    })
+  }
+
+  const togglePreview = (index: number): void => {
+    setPreviewed((prev) => {
       const next = new Set(prev)
       if (next.has(index)) next.delete(index)
       else next.add(index)
@@ -164,7 +175,20 @@ export function AiFileOpsCard({ ops }: Props): React.JSX.Element {
                 <button className="file-ops-toggle" onClick={() => toggleExpand(index)}>
                   {expanded.has(index) ? '收起内容' : `查看内容（${contentLineCount(op.content)} 行）`}
                 </button>
+                {(op.kind === 'create' || op.kind === 'update') && isHtmlFile(op.path) && (
+                  <button className="file-ops-toggle" onClick={() => togglePreview(index)}>
+                    {previewed.has(index) ? '收起预览' : '预览效果'}
+                  </button>
+                )}
                 {expanded.has(index) && <pre className="file-ops-pre">{op.content}</pre>}
+                {previewed.has(index) && op.content !== undefined && (
+                  <iframe
+                    className="html-preview-frame card"
+                    title={`预览 ${op.path}`}
+                    sandbox="allow-scripts"
+                    srcDoc={op.content}
+                  />
+                )}
               </div>
             )}
           </div>

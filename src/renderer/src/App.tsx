@@ -1,5 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { isReadOnlyDoc } from '@shared/file-kind'
 import { EditorPane } from './components/editor/EditorPane'
+import { HtmlFilePane } from './components/editor/HtmlFilePane'
+import { DocumentViewer } from './components/documents/DocumentViewer'
+import { PptGenerator } from './components/documents/PptGenerator'
 import { FileTree } from './components/file-tree/FileTree'
 import { TopBar } from './components/layout/TopBar'
 import { TabBar } from './components/layout/TabBar'
@@ -17,6 +21,7 @@ import {
   VaultPickerDialog
 } from './components/vault/VaultDialogs'
 import { SearchPanel } from './components/search/SearchPanel'
+import { SettingsDialog } from './components/settings/SettingsDialog'
 import { refreshTitles } from './lib/titles'
 import {
   cancelVaultSwitch,
@@ -29,10 +34,15 @@ import { useAiStore } from './stores/aiStore'
 import { useChatPageStore } from './stores/chatPageStore'
 import { useDocStore } from './stores/docStore'
 import { usePluginStore } from './stores/pluginStore'
-import { useUiStore } from './stores/uiStore'
+import { useUiStore, clampChatSplitRatio } from './stores/uiStore'
 import { useVaultStore } from './stores/vaultStore'
 
 type SideTab = 'files' | 'search'
+
+interface CreateRequest {
+  kind: 'new-note' | 'new-dir'
+  token: number
+}
 
 export default function App(): React.JSX.Element {
   const info = useVaultStore((s) => s.info)
@@ -41,16 +51,40 @@ export default function App(): React.JSX.Element {
   const loading = useVaultStore((s) => s.loading)
   const status = useDocStore((s) => s.status)
   const lastError = useDocStore((s) => s.lastError)
+  const activeKind = useDocStore((s) => s.activeKind)
+  const activeIsDoc = isReadOnlyDoc(activeKind)
+  const activeIsHtml = activeKind === 'html'
   const viewMode = useUiStore((s) => s.viewMode)
   const sidebarOpen = useUiStore((s) => s.sidebarOpen)
   const mainView = useUiStore((s) => s.mainView)
+  const chatSplit = useUiStore((s) => s.chatSplit)
+  const chatSplitRatio = useUiStore((s) => s.chatSplitRatio)
+  const splitRef = useRef<HTMLDivElement>(null)
+  const [dragRatio, setDragRatio] = useState<number | null>(null)
   const [sideTab, setSideTab] = useState<SideTab>('files')
   const [quickOpen, setQuickOpen] = useState(false)
   const [captureOpen, setCaptureOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [pptGenOpen, setPptGenOpen] = useState(false)
   const [newVaultOpen, setNewVaultOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const settingsOpen = useUiStore((s) => s.settingsOpen)
+  const closeSettings = useUiStore((s) => s.closeSettings)
+  const [createMenuOpen, setCreateMenuOpen] = useState(false)
+  const [createRequest, setCreateRequest] = useState<CreateRequest | null>(null)
+  const createMenuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!createMenuOpen) return
+    const onMouseDown = (event: MouseEvent): void => {
+      if (createMenuRef.current && !createMenuRef.current.contains(event.target as Node)) {
+        setCreateMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    return () => document.removeEventListener('mousedown', onMouseDown)
+  }, [createMenuOpen])
 
   useEffect(() => {
     startVaultSessionSync()
@@ -184,6 +218,28 @@ export default function App(): React.JSX.Element {
     if (useUiStore.getState().drawerTab) useUiStore.getState().setDrawerTab(null)
   }
 
+  const handleDividerMouseDown = (event: React.MouseEvent<HTMLDivElement>): void => {
+    event.preventDefault()
+    const container = splitRef.current
+    if (!container) return
+    const rect = container.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const ratioFromX = (x: number): number => clampChatSplitRatio((rect.right - x) / rect.width)
+    document.body.classList.add('chat-split-resizing')
+    const onMove = (moveEvent: MouseEvent): void => {
+      setDragRatio(ratioFromX(moveEvent.clientX))
+    }
+    const onUp = (upEvent: MouseEvent): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      document.body.classList.remove('chat-split-resizing')
+      useUiStore.getState().setChatSplitRatio(ratioFromX(upEvent.clientX))
+      setDragRatio(null)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
   return (
     <div className="app">
       <TopBar
@@ -194,6 +250,7 @@ export default function App(): React.JSX.Element {
         onOpenQuickOpen={() => setQuickOpen(true)}
         onNewVault={() => setNewVaultOpen(true)}
         onEditInfo={() => setInfoOpen(true)}
+        onOpenSettings={() => useUiStore.getState().openSettings()}
       />
       <TabBar />
       {status === 'conflict' && (
@@ -231,7 +288,7 @@ export default function App(): React.JSX.Element {
           ) : (
             <>
               <h1>本地知识库</h1>
-              <p className="muted">选择一个本地文件夹作为知识库，所有内容都是 .md 文件。</p>
+              <p className="muted">选择一个本地文件夹作为知识库，支持 .md 笔记与 .html 页面。</p>
               <div className="welcome-actions">
                 <button onClick={() => void handleOpenVault()} disabled={loading}>
                   打开文件夹
@@ -260,14 +317,70 @@ export default function App(): React.JSX.Element {
                 >
                   搜索
                 </button>
-                <button className="side-capture" onClick={() => setCaptureOpen(true)}>
-                  摘录
-                </button>
-                <button className="side-capture" onClick={() => setImportOpen(true)}>
-                  导入
-                </button>
               </div>
-              {sideTab === 'files' ? <FileTree nodes={tree} /> : <SearchPanel />}
+              <div className="side-create" ref={createMenuRef}>
+                <button className="side-create-btn" onClick={() => setCreateMenuOpen((open) => !open)}>
+                  <span className="side-create-plus">＋</span>
+                  <span>新建</span>
+                  <span className="side-create-caret">▾</span>
+                </button>
+                {createMenuOpen && (
+                  <div className="side-create-menu" role="menu">
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setCreateMenuOpen(false)
+                        setCreateRequest({ kind: 'new-note', token: Date.now() })
+                      }}
+                    >
+                      新建笔记
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setCreateMenuOpen(false)
+                        setCreateRequest({ kind: 'new-dir', token: Date.now() })
+                      }}
+                    >
+                      新建文件夹
+                    </button>
+                    <div className="side-create-sep" />
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setCreateMenuOpen(false)
+                        setCaptureOpen(true)
+                      }}
+                    >
+                      快速摘录
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setCreateMenuOpen(false)
+                        setImportOpen(true)
+                      }}
+                    >
+                      导入本地文件…
+                    </button>
+                    <div className="side-create-sep" />
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setCreateMenuOpen(false)
+                        setPptGenOpen(true)
+                      }}
+                    >
+                      AI 生成 PPT…
+                    </button>
+                  </div>
+                )}
+              </div>
+              {sideTab === 'files' ? (
+                <FileTree nodes={tree} createRequest={createRequest} />
+              ) : (
+                <SearchPanel />
+              )}
             </aside>
           )}
           <div className="editor-column">
@@ -275,10 +388,47 @@ export default function App(): React.JSX.Element {
               <GraphView />
             ) : mainView === 'chat' ? (
               <ChatPage />
+            ) : chatSplit ? (
+              <div className="editor-split" ref={splitRef}>
+                <div className="panes editor-split-main">
+                  {activeIsDoc ? (
+                    <DocumentViewer kind={activeKind} />
+                  ) : activeIsHtml ? (
+                    <HtmlFilePane />
+                  ) : (
+                    <EditorPane />
+                  )}
+                  {!activeIsDoc && !activeIsHtml && viewMode === 'split' && (
+                    <section className="preview-pane">
+                      <PreviewPane />
+                    </section>
+                  )}
+                </div>
+                <div
+                  className={`chat-split-divider${dragRatio !== null ? ' dragging' : ''}`}
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="调整对话面板宽度"
+                  title="拖动调整对话面板宽度"
+                  onMouseDown={handleDividerMouseDown}
+                />
+                <section
+                  className="chat-split-pane"
+                  style={{ flexBasis: `${(dragRatio ?? chatSplitRatio) * 100}%` }}
+                >
+                  <ChatPage />
+                </section>
+              </div>
             ) : (
               <div className="panes">
-                <EditorPane />
-                {viewMode === 'split' && (
+                {activeIsDoc ? (
+                  <DocumentViewer kind={activeKind} />
+                ) : activeIsHtml ? (
+                  <HtmlFilePane />
+                ) : (
+                  <EditorPane />
+                )}
+                {!activeIsDoc && !activeIsHtml && viewMode === 'split' && (
                   <section className="preview-pane">
                     <PreviewPane />
                   </section>
@@ -290,9 +440,11 @@ export default function App(): React.JSX.Element {
         </div>
       )}
       {info && <StatusBar />}
+      {settingsOpen && <SettingsDialog onClose={closeSettings} />}
       {quickOpen && <QuickSwitcher onClose={() => setQuickOpen(false)} />}
       {captureOpen && info && <CaptureDialog onClose={() => setCaptureOpen(false)} />}
       {importOpen && info && <ImportPreviewDialog onClose={() => setImportOpen(false)} />}
+      {pptGenOpen && info && <PptGenerator onClose={() => setPptGenOpen(false)} />}
       {newVaultOpen && (
         <NewVaultDialog
           onClose={() => setNewVaultOpen(false)}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { isReadOnlyDoc } from '@shared/file-kind'
 import { useDocStore } from '../../stores/docStore'
 import { useUiStore, type ViewMode } from '../../stores/uiStore'
 
@@ -16,6 +17,7 @@ const MODES: { value: ViewMode; label: string }[] = [
 export function TabBar(): React.JSX.Element | null {
   const tabs = useDocStore((s) => s.tabs)
   const active = useDocStore((s) => s.path)
+  const activeKind = useDocStore((s) => s.activeKind)
   const viewMode = useUiStore((s) => s.viewMode)
   const setViewMode = useUiStore((s) => s.setViewMode)
   const [modeOpen, setModeOpen] = useState(false)
@@ -85,6 +87,7 @@ export function TabBar(): React.JSX.Element | null {
           )
         })}
       </div>
+      {!isReadOnlyDoc(activeKind) && (
       <div className="mode-menu" ref={modeRef}>
         <button
           className={`mode-menu-btn ${modeOpen ? 'active' : ''}`}
@@ -113,6 +116,7 @@ export function TabBar(): React.JSX.Element | null {
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }
