@@ -183,6 +183,7 @@ export type AiUsageKind =
   | 'feynman'
   | 'draft'
   | 'ppt-outline'
+  | 'doc-summary'
 
 export interface AiChatMessage {
   role: AiRole
