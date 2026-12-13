@@ -17,6 +17,7 @@ import {
   rotatePage,
   type PdfEditResult
 } from '../../lib/pdf-edit'
+import { runTool } from '../../lib/tools/runner'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 GlobalWorkerOptions.rendererSrc = rendererUrl
@@ -25,7 +26,7 @@ const MIN_SCALE = 0.5
 const MAX_SCALE = 3
 const SCALE_STEP = 0.25
 
-type ToolName = 'rotate' | 'delete' | 'extract' | 'watermark' | 'highlight' | 'rewrite' | 'form' | 'merge'
+type ToolName = 'rotate' | 'delete' | 'extract' | 'watermark' | 'highlight' | 'rewrite' | 'form' | 'merge' | 'split' | 'pagenum'
 
 interface Props {
   data: ArrayBuffer
@@ -175,6 +176,8 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
     setDialogError(null)
     try {
       const result = await operation(data)
+      // Q3/G7：覆盖式编辑前先备份原文件到 .archive
+      await api.file.backup(path)
       const saved = await useDocStore.getState().saveBinaryDoc(path, result.data)
       if (!saved.ok) throw new Error(saved.error ?? '保存失败')
       flash(result.message)
@@ -269,6 +272,19 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
       }
     } else if (dialog === 'merge') {
       // 合并通过 input file 触发，不在此处理
+    } else if (dialog === 'split' || dialog === 'pagenum') {
+      const options = {
+        pageRanges: dialog === 'split' ? dialogValue : undefined,
+        start: dialog === 'pagenum' && dialogValue.trim() ? Number(dialogValue) || 1 : undefined
+      }
+      void import('../../lib/tools/handlers')
+        .then(() => runTool(dialog === 'split' ? 'pdf-split' : 'pdf-add-page-numbers', path, options))
+        .then((outputs) => {
+          flash(`${outputs.length} 个产物已生成：${outputs.map((o) => o.split('/').pop()).join('、')}`)
+          setDialog(null)
+          setDialogValue('')
+        })
+        .catch((e) => setDialogError(e instanceof Error ? e.message : String(e)))
     }
   }
 
@@ -301,7 +317,9 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
       highlight: '添加高亮',
       rewrite: '改写文字',
       form: '填写表单',
-      merge: '合并 PDF'
+      merge: '合并 PDF',
+      split: '按页码范围拆分',
+      pagenum: '添加页码'
     }
     return dialog ? titles[dialog] : ''
   }, [dialog])
@@ -343,6 +361,8 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
           <button disabled={busy} onClick={() => openTool('rewrite')} title="覆盖式改写：框选原文区域后写入新文字">改写</button>
           <button disabled={busy} onClick={() => openTool('form')}>表单</button>
           <button disabled={busy} onClick={() => openTool('merge')}>合并</button>
+          <button disabled={busy} onClick={() => openTool('split')} title="按页码范围拆分为多个新 PDF">拆分…</button>
+          <button disabled={busy} onClick={() => openTool('pagenum')} title="添加页码并生成新 PDF">页码…</button>
         </div>
       )}
 
@@ -416,6 +436,19 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
                 <>
                   <p>选择另一个 PDF 文件，将其页面插入到当前页之后。</p>
                   <input type="file" accept="application/pdf,.pdf" onChange={(e) => void onMergeFile(e)} />
+                </>
+              )}
+              {dialog === 'split' && (
+                <>
+                  <p>输入页码范围，每组生成一个新 PDF；原文件保留。</p>
+                  <input value={dialogValue} onChange={(e) => setDialogValue(e.target.value)} placeholder="例如：1-3, 5, 8-10" autoFocus />
+                </>
+              )}
+              {dialog === 'pagenum' && (
+                <>
+                  <p>在原文件同目录生成带页码的新 PDF，原文件保留。</p>
+                  <label>起始页码</label>
+                  <input value={dialogValue} onChange={(e) => setDialogValue(e.target.value)} placeholder="默认 1" />
                 </>
               )}
               {dialogError && <div className="pdf-dialog-error">{dialogError}</div>}
