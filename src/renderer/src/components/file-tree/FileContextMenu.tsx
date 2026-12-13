@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import type { TreeNode } from '@shared/types'
+import { TOOL_GROUP_LABELS, toolsForFile, type ToolId } from '@shared/tool-registry'
 
 interface Props {
   x: number
@@ -13,24 +14,16 @@ interface Props {
   onDelete: () => void
   onAiLinks: () => void
   onUndoLinks: () => void
+  onTool: (id: ToolId) => void
+  aiEnabled: (id: ToolId) => boolean
+  onToggleAi: (id: ToolId) => void
   undoFiles: number
   onClose: () => void
 }
 
 export function FileContextMenu({
-  x,
-  y,
-  node,
-  onNewNote,
-  onNewHtml,
-  onNewDir,
-  onRename,
-  onMove,
-  onDelete,
-  onAiLinks,
-  onUndoLinks,
-  undoFiles,
-  onClose
+  x, y, node, onNewNote, onNewHtml, onNewDir, onRename, onMove, onDelete,
+  onAiLinks, onUndoLinks, onTool, aiEnabled, onToggleAi, undoFiles, onClose
 }: Props): React.JSX.Element {
   useEffect(() => {
     const close = (): void => onClose()
@@ -42,8 +35,10 @@ export function FileContextMenu({
     }
   }, [onClose])
 
-  const left = Math.min(x, window.innerWidth - 200)
-  const top = Math.min(y, window.innerHeight - 280)
+  const left = Math.min(x, window.innerWidth - 240)
+  const top = Math.min(y, window.innerHeight - 360)
+  const tools = node?.type === 'file' ? toolsForFile(node.path) : []
+  const groups = ['convert', 'extract', 'export'] as const
 
   return (
     <div
@@ -68,6 +63,37 @@ export function FileContextMenu({
           <button onClick={onRename}>重命名</button>
           <button onClick={onMove}>移动到…</button>
           <div className="tree-menu-sep" />
+          {tools.length > 0 && (
+            <>
+              <div className="tree-menu-group-label">工具 ▸</div>
+              {groups.map((group) => {
+                const list = tools.filter((tool) => tool.group === group)
+                if (list.length === 0) return null
+                return (
+                  <div key={group}>
+                    <div className="tree-menu-group-sub">{TOOL_GROUP_LABELS[group]}</div>
+                    {list.map((tool) => (
+                      <button
+                        key={tool.id}
+                        className="tree-menu-tool"
+                        title={tool.hint}
+                        onClick={() => onTool(tool.id)}
+                      >
+                        {tool.name}{tool.needsAi ? (aiEnabled(tool.id) ? ' · AI 开' : ' · AI 关') : ''}
+                      </button>
+                    ))}
+                  </div>
+                )
+              })}
+              <button
+                className="tree-menu-tool-toggle"
+                onClick={() => onToggleAi('doc-summary')}
+              >
+                切换 AI 摘要工具（Q5）
+              </button>
+              <div className="tree-menu-sep" />
+            </>
+          )}
           <button onClick={onDelete}>移入 .archive</button>
         </>
       )}

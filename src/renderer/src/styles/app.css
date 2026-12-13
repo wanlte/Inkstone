@@ -6115,3 +6115,7 @@ body.chat-split-resizing {
   font-size: 11px; padding: 2px 8px; border-radius: 4px; cursor: pointer;
 }
 .task-center-foot { padding-top: 8px; text-align: right; }
+.tree-menu-group-label { padding: 4px 10px; color: var(--muted); font-size: 11px; }
+.tree-menu-group-sub { padding: 3px 10px 2px 14px; color: var(--accent); font-size: 11px; }
+.tree-menu-tool { text-align: left; padding-left: 20px !important; }
+.tree-menu-tool-toggle { color: var(--muted); font-size: 11.5px; }
