@@ -1,4 +1,5 @@
 /** 知识库支持的文件类型判断，主进程与渲染进程共用 */
+import { isToolFile } from './tool-file-kind'
 
 export function isMarkdownFile(rel: string): boolean {
   return rel.toLowerCase().endsWith('.md')
@@ -44,7 +45,7 @@ export function isDocumentFile(rel: string): boolean {
 
 /** 文件树可见的全部文件类型 */
 export function isViewableFile(rel: string): boolean {
-  return isEditableFile(rel) || isDocumentFile(rel)
+  return isEditableFile(rel) || isDocumentFile(rel) || isToolFile(rel)
 }
 
 export type DocKind = 'markdown' | 'html' | 'pdf' | 'word' | 'ppt'
