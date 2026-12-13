@@ -85,6 +85,7 @@ const api: Api = {
     gradeQuiz: (request) => ipcRenderer.invoke(IPC.aiGradeQuiz, request),
     feynman: (request) => ipcRenderer.invoke(IPC.aiFeynman, request),
     synthesize: (request) => ipcRenderer.invoke(IPC.aiSynthesize, request),
+    summarizeDoc: (request) => ipcRenderer.invoke(IPC.aiSummarizeDoc, request),
     generatePpt: (request) => ipcRenderer.invoke(IPC.aiGeneratePpt, request),
     usageReport: () => ipcRenderer.invoke(IPC.aiUsageReport),
     folderLinksPreview: (dir) => ipcRenderer.invoke(IPC.aiFolderLinksPreview, dir),

@@ -30,6 +30,8 @@ import type {
   AiSynthesizeRequest,
   AiSynthesisResult,
   AiUsageReport,
+  DocSummaryRequest,
+  DocSummaryResult,
   LearningPath,
   QuizGrade,
   QuizQuestion
@@ -68,6 +70,7 @@ import {
   undoFileOps
 } from '../services/file-ops-ai-service'
 import { generatePptOutline } from '../services/ppt-service'
+import { summarizeDocument } from '../services/doc-summary-service'
 import { getUsageReport } from '../services/usage-service'
 import { vaultService } from '../services/vault-service'
 import { appendEvent } from '../services/event-service'
@@ -307,6 +310,16 @@ export function registerAiIpc(): void {
         throw new Error('参数非法')
       }
       return synthesizeNotes(requireAiConfig(), request)
+    }
+  )
+
+  ipcMain.handle(
+    IPC.aiSummarizeDoc,
+    (_event, request: DocSummaryRequest): Promise<DocSummaryResult> => {
+      if (!request || typeof request.text !== 'string' || !request.text.trim()) {
+        throw new Error('参数非法：没有可摘要的正文')
+      }
+      return summarizeDocument(requireAiConfig(), request.text)
     }
   )
 

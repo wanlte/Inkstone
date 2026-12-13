@@ -31,6 +31,8 @@ import type {
   Backlink,
   ChatSessionRecord,
   DailyReviewCandidate,
+  DocSummaryRequest,
+  DocSummaryResult,
   EventAppendRequest,
   EventQueryOptions,
   BinaryFileContent,
@@ -216,6 +218,7 @@ export interface Api {
     gradeQuiz(request: AiGradeRequest): Promise<QuizGrade>
     feynman(request: AiFeynmanRequest): Promise<AiFeynmanResult>
     synthesize(request: AiSynthesizeRequest): Promise<AiSynthesisResult>
+    summarizeDoc(request: DocSummaryRequest): Promise<DocSummaryResult>
     generatePpt(request: AiPptRequest): Promise<AiPptOutline>
     usageReport(): Promise<AiUsageReport>
     folderLinksPreview(dir: string): Promise<AiFolderLinkPreview>
