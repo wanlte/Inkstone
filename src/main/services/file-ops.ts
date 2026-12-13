@@ -3,6 +3,7 @@ import path from 'node:path'
 import { IPC } from '../../shared/ipc'
 import { linkWouldBreak, rewriteReferences } from '../../shared/link-relocate'
 import { isReservedRel } from '../../shared/reserved-paths'
+import { isToolOutputFile } from '../../shared/tool-file-kind'
 import { normalizeTarget } from '../../shared/wikilink'
 import type {
   FileChangedEvent,
@@ -120,6 +121,33 @@ export async function createNote(
   broadcast(IPC.evtTreeChanged)
 
   return { rel: normalized, content, mtime: await fileMtime(abs) }
+}
+
+/** G1：工具产物写盘。只接受白名单扩展名，flag=wx 永不覆盖，不进全文索引 */
+export async function createToolFile(
+  root: string,
+  rel: string,
+  data: ArrayBuffer
+): Promise<{ rel: string; mtime: number }> {
+  const normalized = normalizeRel(rel)
+  if (!normalized || !isToolOutputFile(normalized)) {
+    throw new Error(`工具产物只允许写入 .csv / .pdf: ${rel}`)
+  }
+  assertNotReserved(normalized)
+  const abs = resolveInsideVault(root, normalized)
+  if (!(await isDirectory(path.dirname(abs)))) throw new Error('目标文件夹不存在')
+
+  const bytes = new Uint8Array(data)
+  vaultWatcher.markWriting(normalized)
+  try {
+    await writeFile(abs, bytes, { flag: 'wx' })
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('同名产物已存在')
+    throw err
+  }
+  vaultWatcher.noteSelfWrite(normalized, hashContent(Buffer.from(bytes).toString('base64')))
+  broadcast(IPC.evtTreeChanged)
+  return { rel: normalized, mtime: await fileMtime(abs) }
 }
 
 export async function makeDirectory(root: string, rel: string): Promise<void> {
