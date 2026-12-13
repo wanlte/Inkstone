@@ -1,2 +1,1 @@
-/** 工具实现聚合入口；新增工具时在此 import 一次即可 */
-export {}
+import './word-to-note'
