@@ -270,4 +270,44 @@ function parseHexColor(hex: string): ReturnType<typeof rgb> {
   return rgb(((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255)
 }
 
+/** C2：添加页码。产物由调用方新建写盘，不覆盖原文件（Q1/Q3） */
+export interface PageNumberOptions {
+  fontBytes?: ArrayBuffer | null
+  start?: number
+  skipFirst?: boolean
+  position?: 'bottom-center' | 'bottom-right'
+  fontSize?: number
+}
+
+export async function addPageNumbers(
+  data: ArrayBuffer,
+  options: PageNumberOptions
+): Promise<PdfEditResult> {
+  const doc = await loadPdf(data)
+  const font = options.fontBytes
+    ? await doc.embedFont(options.fontBytes, { subset: true })
+    : await doc.embedFont(STANDARD_FONT)
+  const fontSize = Math.min(36, Math.max(6, options.fontSize ?? 10))
+  const start = Math.max(1, Math.floor(options.start ?? 1))
+  let printed = 0
+  for (const [index, page] of doc.getPages().entries()) {
+    if (options.skipFirst && index === 0) continue
+    const label = String(start + index)
+    const { width, height } = page.getSize()
+    const textWidth = font.widthOfTextAtSize(label, fontSize)
+    const x = options.position === 'bottom-right' ? width - 32 - textWidth : (width - textWidth) / 2
+    if (x < 0) throw new Error('页面过窄，无法添加页码')
+    page.drawText(label, {
+      x,
+      y: Math.max(12, height * 0.04),
+      size: fontSize,
+      font,
+      color: rgb(0.35, 0.35, 0.35)
+    })
+    printed += 1
+  }
+  if (printed === 0) throw new Error('没有需要添加页码的页面')
+  return finish(doc, `已在 ${printed} 页添加页码`)
+}
+
 const STANDARD_FONT = StandardFonts.Helvetica
