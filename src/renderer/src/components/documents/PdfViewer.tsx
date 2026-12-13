@@ -341,6 +341,8 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
     try {
       const extra = await file.arrayBuffer()
       const result = await mergePdf(data, extra, page - 1)
+      // Q3/G7：合并同样会覆盖当前文件，保存前先备份原文件到 .archive（与编辑分支对称）
+      await api.file.backup(path)
       // 合并同样覆盖当前文件：保存前压入「合并前」快照，走同一撤销栈
       undoStackRef.current?.push(data.slice(0))
       setUndoDepth(undoStackRef.current?.size ?? 0)
