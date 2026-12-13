@@ -8,6 +8,7 @@ import { FileTree } from './components/file-tree/FileTree'
 import { TopBar } from './components/layout/TopBar'
 import { TabBar } from './components/layout/TabBar'
 import { StatusBar } from './components/layout/StatusBar'
+import { TaskCenter } from './components/tasks/TaskCenter'
 import { RightDrawer } from './components/layout/RightDrawer'
 import { GraphView } from './components/graph/GraphView'
 import { ChatPage } from './components/chat/ChatPage'
@@ -440,6 +441,7 @@ export default function App(): React.JSX.Element {
         </div>
       )}
       {info && <StatusBar />}
+      {info && <TaskCenter />}
       {settingsOpen && <SettingsDialog onClose={closeSettings} />}
       {quickOpen && <QuickSwitcher onClose={() => setQuickOpen(false)} />}
       {captureOpen && info && <CaptureDialog onClose={() => setCaptureOpen(false)} />}
