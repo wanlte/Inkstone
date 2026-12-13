@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useDocStore } from '../../stores/docStore'
 import { parsePptx, type Slide } from '../../lib/tools/ppt-extract'
+import { runTool } from '../../lib/tools/runner'
 
 interface Props {
   data: ArrayBuffer
@@ -39,6 +40,25 @@ export function PptViewer({ data, docKey }: Props): React.JSX.Element {
         <span className="doc-toolbar-hint">
           PPT · {slides ? `${slides.length} 页文字内容` : '只读预览'}
         </span>
+        <button
+          className="doc-tool-btn"
+          title="抽取正文为 md 笔记（与右键工具一致）"
+          disabled={!name}
+          onClick={() => {
+            const rel = useDocStore.getState().path
+            if (!rel) return
+            void import('../../lib/tools/handlers')
+              .then(() => runTool(name.toLowerCase().endsWith('.docx') ? 'word-to-note' : 'ppt-to-note', rel, {}))
+              .then((outputs) => {
+                if (outputs[0]) void useDocStore.getState().openFile(outputs[0])
+              })
+              .catch((err: unknown) => {
+                useDocStore.setState({ lastError: `转为笔记失败：${String(err)}` })
+              })
+          }}
+        >
+          转为笔记
+        </button>
       </div>
       <div className="ppt-slides">
         {error && <div className="doc-error">PPT 解析失败：{error}</div>}
