@@ -17,6 +17,7 @@ import {
   rotatePage,
   type PdfEditResult
 } from '../../lib/pdf-edit'
+import { PdfUndoStack } from '../../lib/pdf-undo-stack'
 import { runTool } from '../../lib/tools/runner'
 
 GlobalWorkerOptions.workerSrc = workerUrl
@@ -45,8 +46,40 @@ function editModeKey(path: string): string {
   return `lkb-pdf-edit:${path}`
 }
 
+/**
+ * 会话内撤销栈按文档路径保存在模块级注册表。
+ * DocumentViewer 用 key={path#binaryRev} 挂载查看器，每次保存 binaryRev 自增会重挂载
+ * PdfViewer；若只放在组件 useRef 内，保存后栈即丢失，无法连续撤销。注册表跨重挂载保留。
+ * 按 path 隔离天然避免把 A 文档快照撤销到 B 文档；真正的跨文档切换会清掉旧文档栈。
+ * 本撤销栈是会话内内存态，重启应用会清空；.archive 备份作为持久化兜底仍然保留。
+ */
+const undoStacks = new Map<string, PdfUndoStack<ArrayBuffer>>()
+let activeUndoPath: string | null = null
+
+function acquireUndoStack(path: string): PdfUndoStack<ArrayBuffer> {
+  if (activeUndoPath !== null && activeUndoPath !== path) {
+    // 跨文档切换：清空旧文档的会话撤销栈并重置深度（由新挂载的 undoDepth 初值完成）
+    undoStacks.get(activeUndoPath)?.clear()
+    undoStacks.delete(activeUndoPath)
+  }
+  activeUndoPath = path
+  let stack = undoStacks.get(path)
+  if (!stack) {
+    stack = new PdfUndoStack<ArrayBuffer>()
+    undoStacks.set(path, stack)
+  }
+  return stack
+}
+
 export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
   const path = useDocStore((s) => s.path) ?? ''
+  // useRef 持有按 path 共享的撤销栈实例；重挂载后仍指向同一会话栈
+  const undoStackRef = useRef<PdfUndoStack<ArrayBuffer> | null>(null)
+  if (undoStackRef.current === null) {
+    undoStackRef.current = acquireUndoStack(path)
+  }
+  // 可撤销步数：按钮禁用 + 深度显示；重挂载时从会话栈恢复
+  const [undoDepth, setUndoDepth] = useState(() => undoStackRef.current?.size ?? 0)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const docRef = useRef<PDFDocumentProxy | null>(null)
   const viewportRef = useRef<PageViewport | null>(null)
@@ -139,6 +172,13 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docKey])
 
+  // 跨文档清空：docKey = path#binaryRev，保存后会变化，故只按 path 判断真正的文档切换。
+  // 重挂载同一文档时 acquireUndoStack 为空操作，撤销历史与深度保持不变。
+  useEffect(() => {
+    undoStackRef.current = acquireUndoStack(path)
+    setUndoDepth(undoStackRef.current.size)
+  }, [path])
+
   // 进入编辑模式时按需加载系统字体与表单域
   useEffect(() => {
     if (!editMode) return
@@ -176,8 +216,12 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
     setDialogError(null)
     try {
       const result = await operation(data)
-      // Q3/G7：覆盖式编辑前先备份原文件到 .archive
+      // Q3/G7：覆盖式编辑前先备份原文件到 .archive（持久化兜底，保留不动）
       await api.file.backup(path)
+      // 会话内撤销：保存前压入「修改前」的当前文件快照（data 是本次编辑的原始内容），
+      // 不能压成 result.data。saveBinaryDoc 更新 binaryRev → 视图重渲染。
+      undoStackRef.current?.push(data.slice(0))
+      setUndoDepth(undoStackRef.current?.size ?? 0)
       const saved = await useDocStore.getState().saveBinaryDoc(path, result.data)
       if (!saved.ok) throw new Error(saved.error ?? '保存失败')
       flash(result.message)
@@ -297,12 +341,42 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
     try {
       const extra = await file.arrayBuffer()
       const result = await mergePdf(data, extra, page - 1)
+      // 合并同样覆盖当前文件：保存前压入「合并前」快照，走同一撤销栈
+      undoStackRef.current?.push(data.slice(0))
+      setUndoDepth(undoStackRef.current?.size ?? 0)
       const saved = await useDocStore.getState().saveBinaryDoc(path, result.data)
       if (!saved.ok) throw new Error(saved.error ?? '保存失败')
       flash(result.message)
       setDialog(null)
     } catch (err) {
       setDialogError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** 会话内撤销：弹出最近一份「修改前」快照并覆盖写回原路径（不新建文件） */
+  const undo = async (): Promise<void> => {
+    const stack = undoStackRef.current
+    if (!stack) return
+    const snapshot = stack.pop()
+    if (!snapshot) return
+    setBusy(true)
+    setDialogError(null)
+    try {
+      const saved = await useDocStore.getState().saveBinaryDoc(path, snapshot)
+      if (!saved.ok) {
+        // 写回失败：把快照压回去，保证还能再试一次，不破坏栈内容
+        stack.push(snapshot)
+        throw new Error(saved.error ?? '撤销失败')
+      }
+      // saveBinaryDoc 更新 binaryRev → 视图重渲染，回到修改前的状态
+      setUndoDepth(stack.size)
+      flash('已撤销上一步修改')
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      setDialogError(`撤销失败：${message}`)
+      flash(`撤销失败：${message}`)
     } finally {
       setBusy(false)
     }
@@ -363,6 +437,9 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
           <button disabled={busy} onClick={() => openTool('merge')}>合并</button>
           <button disabled={busy} onClick={() => openTool('split')} title="按页码范围拆分为多个新 PDF">拆分…</button>
           <button disabled={busy} onClick={() => openTool('pagenum')} title="添加页码并生成新 PDF">页码…</button>
+          <span className="doc-tool-sep" />
+          <button disabled={busy || undoDepth === 0} onClick={() => void undo()} title="回到上一次修改前的状态">↩ 撤销</button>
+          {undoDepth > 0 && <span className="doc-page-indicator" title="可撤销步数">({undoDepth})</span>}
         </div>
       )}
 
