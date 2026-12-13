@@ -237,7 +237,8 @@ export async function trashEntry(root: string, rel: string): Promise<void> {
   if (info.isDirectory()) {
     removedFiles = await listSupportedFiles(root, normalized)
   } else if (info.isFile()) {
-    if (!isSupportedFile(normalized)) throw new Error('只能删除 .md 笔记、.html 页面或文件夹')
+    // G4：文件树对所有 isViewableFile 都显示「移入 .archive」，删除断言必须与之一致
+    if (!isViewableFile(normalized)) throw new Error('只能删除笔记、页面、文档或工具产物')
     removedFiles = [normalized]
   } else {
     throw new Error('无法删除该条目')
