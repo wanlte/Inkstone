@@ -24,6 +24,9 @@ const api: Api = {
   file: {
     read: (rel) => ipcRenderer.invoke(IPC.fileRead, rel),
     readBinary: (rel) => ipcRenderer.invoke(IPC.fileReadBinary, rel),
+    createBinary: (rel, data) => ipcRenderer.invoke(IPC.fileCreateBinary, rel, data),
+    readAny: (rel) => ipcRenderer.invoke(IPC.fileReadAny, rel),
+    backup: (rel) => ipcRenderer.invoke(IPC.fileBackup, rel),
     writeBinary: (rel, data, baseMtime) =>
       ipcRenderer.invoke(IPC.fileWriteBinary, rel, data, baseMtime),
     systemFont: () => ipcRenderer.invoke(IPC.fileSystemFont),
@@ -82,6 +85,7 @@ const api: Api = {
     gradeQuiz: (request) => ipcRenderer.invoke(IPC.aiGradeQuiz, request),
     feynman: (request) => ipcRenderer.invoke(IPC.aiFeynman, request),
     synthesize: (request) => ipcRenderer.invoke(IPC.aiSynthesize, request),
+    summarizeDoc: (request) => ipcRenderer.invoke(IPC.aiSummarizeDoc, request),
     generatePpt: (request) => ipcRenderer.invoke(IPC.aiGeneratePpt, request),
     usageReport: () => ipcRenderer.invoke(IPC.aiUsageReport),
     folderLinksPreview: (dir) => ipcRenderer.invoke(IPC.aiFolderLinksPreview, dir),

@@ -25,10 +25,10 @@ import {
 let workDir = ''
 let root = ''
 
-function seed(rel: string, content = `# ${rel}\n`): void {
+function seed(rel: string, content: string | Buffer = `# ${rel}\n`): void {
   const abs = path.join(root, ...rel.split('/'))
   mkdirSync(path.dirname(abs), { recursive: true })
-  writeFileSync(abs, content, 'utf8')
+  writeFileSync(abs, content)
 }
 
 beforeEach(() => {
@@ -67,6 +67,23 @@ describe('trashEntry 归档删除', () => {
     const names = readdirSync(path.join(root, '.archive'))
     expect(names).toHaveLength(2)
     expect(names.some((name) => /^a-\d{8}-\d{6}\.md$/.test(name))).toBe(true)
+  })
+
+  it('只读文档 PDF / Word / PPT 也能移入 .archive（G4 回归）', async () => {
+    for (const name of ['报告.pdf', '方案.docx', '演示.pptx']) {
+      seed(name, Buffer.from('%PDF-1.7 mock'))
+      await trashEntry(root, name)
+      expect(existsSync(path.join(root, name))).toBe(false)
+      expect(existsSync(path.join(root, '.archive', name))).toBe(true)
+    }
+  })
+
+  it('工具产物 .csv 也能删除；未知扩展名仍拒绝', async () => {
+    seed('数据.csv', 'a,b\n1,2\n')
+    await trashEntry(root, '数据.csv')
+    expect(existsSync(path.join(root, '.archive', '数据.csv'))).toBe(true)
+    seed('病毒.exe', 'x')
+    await expect(trashEntry(root, '病毒.exe')).rejects.toThrow('只能删除')
   })
 })
 

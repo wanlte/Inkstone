@@ -1,8 +1,9 @@
-import { mkdir, rename as renamePath, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, rename as renamePath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { IPC } from '../../shared/ipc'
 import { linkWouldBreak, rewriteReferences } from '../../shared/link-relocate'
 import { isReservedRel } from '../../shared/reserved-paths'
+import { isToolOutputFile } from '../../shared/tool-file-kind'
 import { normalizeTarget } from '../../shared/wikilink'
 import type {
   FileChangedEvent,
@@ -122,6 +123,59 @@ export async function createNote(
   return { rel: normalized, content, mtime: await fileMtime(abs) }
 }
 
+/** G1：工具产物写盘。只接受白名单扩展名，flag=wx 永不覆盖，不进全文索引 */
+export async function createToolFile(
+  root: string,
+  rel: string,
+  data: ArrayBuffer
+): Promise<{ rel: string; mtime: number }> {
+  const normalized = normalizeRel(rel)
+  if (!normalized || !isToolOutputFile(normalized)) {
+    throw new Error(`工具产物只允许写入 .csv / .pdf: ${rel}`)
+  }
+  assertNotReserved(normalized)
+  const abs = resolveInsideVault(root, normalized)
+  if (!(await isDirectory(path.dirname(abs)))) throw new Error('目标文件夹不存在')
+
+  const bytes = new Uint8Array(data)
+  vaultWatcher.markWriting(normalized)
+  try {
+    await writeFile(abs, bytes, { flag: 'wx' })
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('同名产物已存在')
+    throw err
+  }
+  vaultWatcher.noteSelfWrite(normalized, hashContent(Buffer.from(bytes).toString('base64')))
+  broadcast(IPC.evtTreeChanged)
+  return { rel: normalized, mtime: await fileMtime(abs) }
+}
+
+/** G7：把原文件【复制】到 .archive 并追加时间戳；不移动原文件，供覆盖型编辑前调用 */
+export async function backupToArchive(root: string, rel: string): Promise<string | null> {
+  const normalized = normalizeRel(rel)
+  if (!normalized || isReservedRel(normalized)) return null
+  const abs = resolveInsideVault(root, normalized)
+  try {
+    if (!(await stat(abs)).isFile()) return null
+  } catch {
+    return null
+  }
+
+  const segments = normalized.split('/')
+  const stamp = archiveStamp()
+  const name = segments[segments.length - 1]
+  const dot = name.lastIndexOf('.')
+  const archived = dot > 0
+    ? `${name.slice(0, dot)}-${stamp}${name.slice(dot)}`
+    : `${name}-${stamp}`
+  const parentDir = path.join(root, '.archive', ...segments.slice(0, -1))
+  await mkdir(parentDir, { recursive: true })
+  await copyFile(abs, path.join(parentDir, archived))
+  return [...segments.slice(0, -1), archived].length > 0
+    ? `.archive/${[...segments.slice(0, -1), archived].join('/')}`
+    : null
+}
+
 export async function makeDirectory(root: string, rel: string): Promise<void> {
   const normalized = normalizeDirRel(rel)
   if (!normalized) throw new Error('文件夹名不能为空')
@@ -237,7 +291,8 @@ export async function trashEntry(root: string, rel: string): Promise<void> {
   if (info.isDirectory()) {
     removedFiles = await listSupportedFiles(root, normalized)
   } else if (info.isFile()) {
-    if (!isSupportedFile(normalized)) throw new Error('只能删除 .md 笔记、.html 页面或文件夹')
+    // G4：文件树对所有 isViewableFile 都显示「移入 .archive」，删除断言必须与之一致
+    if (!isViewableFile(normalized)) throw new Error('只能删除笔记、页面、文档或工具产物')
     removedFiles = [normalized]
   } else {
     throw new Error('无法删除该条目')

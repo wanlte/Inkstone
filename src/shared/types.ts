@@ -183,6 +183,7 @@ export type AiUsageKind =
   | 'feynman'
   | 'draft'
   | 'ppt-outline'
+  | 'doc-summary'
 
 export interface AiChatMessage {
   role: AiRole
@@ -535,4 +536,18 @@ export interface EventAppendRequest {
 export interface EventQueryOptions {
   limit?: number
   source?: string
+}
+
+export interface DocSummaryRequest {
+  text: string
+  sourceRel: string
+}
+
+export interface DocSummaryResult {
+  conclusion: string
+  points: string[]
+  terms: Array<{ term: string; meaning: string }>
+  questions: string[]
+  calls: number
+  usage?: AiUsage
 }

@@ -6062,3 +6062,60 @@ body.chat-split-resizing {
   font-size: 13px;
 }
 .pptgen-foot .pptgen-primary { margin-top: 0; }
+
+/* 任务中心（G8）：右下角常驻可折叠浮层，不占顶栏 */
+.task-center {
+  position: fixed;
+  right: 18px;
+  bottom: 46px;
+  z-index: 70;
+  width: 320px;
+  max-height: 45vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+.task-center.collapsed { width: 190px; }
+.task-center-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+}
+.task-center-counts { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 11.5px; }
+.task-center-caret { color: var(--muted); font-size: 10px; }
+.task-center-list { overflow-y: auto; padding: 6px 10px 10px; }
+.task-center-item { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.task-center-item:last-child { border-bottom: none; }
+.task-center-title { display: flex; justify-content: space-between; font-size: 12px; }
+.task-center-status { color: var(--muted); font-size: 11px; }
+.task-center-progress { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--muted); }
+.task-center-progress > div {
+  flex: 1; height: 5px; border-radius: 3px; background: var(--border); overflow: hidden;
+}
+.task-center-bar { height: 100%; background: var(--accent); }
+.task-center-hint { margin-top: 5px; font-size: 11px; color: var(--muted); }
+.task-center-outputs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.task-center-outputs button {
+  border: none; background: var(--hover, transparent); color: var(--accent);
+  font-size: 11px; cursor: pointer; padding: 2px 5px; border-radius: 4px;
+}
+.task-center-failures { margin-top: 5px; font-size: 11px; color: var(--danger); }
+.task-center-actions { margin-top: 5px; text-align: right; }
+.task-center-actions button, .task-center-foot button {
+  border: 1px solid var(--border); background: var(--panel); color: var(--text);
+  font-size: 11px; padding: 2px 8px; border-radius: 4px; cursor: pointer;
+}
+.task-center-foot { padding-top: 8px; text-align: right; }
+.tree-menu-group-label { padding: 4px 10px; color: var(--muted); font-size: 11px; }
+.tree-menu-group-sub { padding: 3px 10px 2px 14px; color: var(--accent); font-size: 11px; }
+.tree-menu-tool { text-align: left; padding-left: 20px !important; }
+.tree-menu-tool-toggle { color: var(--muted); font-size: 11.5px; }

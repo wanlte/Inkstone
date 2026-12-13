@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { isDocumentFile, isHtmlFile } from '@shared/file-kind'
+import { isDocumentFile, isEditableFile, isHtmlFile } from '@shared/file-kind'
 import type { TreeNode } from '@shared/types'
+import { createTask } from '@shared/tool-task'
+import type { ToolId } from '@shared/tool-registry'
 import { api } from '../../api'
+import { runTool } from '../../lib/tools/runner'
+import '../../lib/tools/handlers'
 import { splitManagedNodes } from '../../lib/tree-managed'
 import { refreshTitles } from '../../lib/titles'
 import { useDocStore } from '../../stores/docStore'
+import { nextTaskId, useTaskStore } from '../../stores/taskStore'
 import { useVaultStore } from '../../stores/vaultStore'
 import { FileContextMenu } from './FileContextMenu'
 import { FileOpDialog } from './FileOpDialog'
@@ -37,6 +42,7 @@ function docBadge(path: string): string | null {
   if (lower.endsWith('.pdf')) return 'PDF'
   if (lower.endsWith('.docx')) return 'WORD'
   if (lower.endsWith('.pptx')) return 'PPT'
+  if (lower.endsWith('.csv')) return 'CSV'
   return null
 }
 
@@ -123,6 +129,29 @@ export function FileTree({ nodes, createRequest }: Props): React.JSX.Element {
     }
   }
 
+  const [aiDisabled, setAiDisabled] = useState<ReadonlySet<ToolId>>(() => new Set())
+
+  const runToolForNode = async (id: ToolId, rel: string): Promise<void> => {
+    const taskId = nextTaskId()
+    useTaskStore.getState().apply({
+      type: 'add',
+      task: createTask(taskId, `工具：${id}`, 1)
+    })
+    try {
+      const outputs = await runTool(id, rel, { useAi: !aiDisabled.has(id) })
+      useTaskStore.getState().apply({
+        type: 'patch',
+        id: taskId,
+        patch: { done: 1, outputs, status: 'done' }
+      })
+      void useVaultStore.getState().refreshTree()
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      useTaskStore.getState().apply({ type: 'patch', id: taskId, patch: { status: 'failed', hint: reason } })
+      showNotice(`工具失败：${reason}`)
+    }
+  }
+
   const renderNodes = (list: TreeNode[], depth: number): ReactNode =>
     list.map((node) => {
       const indent = { paddingLeft: `${8 + depth * 14}px` }
@@ -149,7 +178,13 @@ export function FileTree({ nodes, createRequest }: Props): React.JSX.Element {
           className={`tree-row file${node.path === activePath ? ' active' : ''}`}
           style={indent}
           title={node.path}
-          onClick={() => void useDocStore.getState().openFile(node.path)}
+          onClick={() => {
+            if (isEditableFile(node.path) || isDocumentFile(node.path)) {
+              void useDocStore.getState().openFile(node.path)
+            } else {
+              showNotice('该类型暂不支持预览，请通过右键「工具」处理')
+            }
+          }}
           onContextMenu={(event) => openNodeMenu(event, node)}
         >
           <span className="tree-file-name">
@@ -262,6 +297,20 @@ export function FileTree({ nodes, createRequest }: Props): React.JSX.Element {
           onUndoLinks={() => {
             setMenu(null)
             void handleUndoLinks()
+          }}
+          onTool={(id) => {
+            const node = menu.node
+            setMenu(null)
+            if (node?.type === 'file') void runToolForNode(id, node.path)
+          }}
+          aiEnabled={(id) => !aiDisabled.has(id)}
+          onToggleAi={(id) => {
+            setAiDisabled((prev) => {
+              const next = new Set(prev)
+              if (next.has(id)) next.delete(id)
+              else next.add(id)
+              return next
+            })
           }}
           undoFiles={undoFiles}
           onClose={() => setMenu(null)}

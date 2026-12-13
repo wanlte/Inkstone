@@ -58,3 +58,19 @@ it('文档类型分发表正确', () => {
   expect(isReadOnlyDoc('markdown')).toBe(false)
   expect(isReadOnlyDoc('html')).toBe(false)
 })
+
+import { isToolFile, isToolInputFile, isToolOutputFile } from '../src/shared/tool-file-kind'
+
+it('工具产物类型并入文件树可见性（Q6）', () => {
+  expect(isToolOutputFile('报告.csv')).toBe(true)
+  expect(isToolOutputFile('报告.pdf')).toBe(true)
+  expect(isToolOutputFile('报告.md')).toBe(false)
+  expect(isToolInputFile('数据.csv')).toBe(true)
+  expect(isToolInputFile('数据.xlsx')).toBe(false)
+  expect(isToolFile('数据.CSV')).toBe(true)
+  expect(isToolFile('图表.xlsx')).toBe(false)
+  expect(isViewableFile('数据.csv')).toBe(true)
+  expect(isViewableFile('自己放进来的.xlsx')).toBe(false)
+  expect(isEditableFile('数据.csv')).toBe(false)
+  expect(isDocumentFile('数据.csv')).toBe(false)
+})

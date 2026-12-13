@@ -31,6 +31,8 @@ import type {
   Backlink,
   ChatSessionRecord,
   DailyReviewCandidate,
+  DocSummaryRequest,
+  DocSummaryResult,
   EventAppendRequest,
   EventQueryOptions,
   BinaryFileContent,
@@ -78,6 +80,9 @@ export const IPC = {
   vaultUpdateMeta: 'vault:update-meta',
   fileRead: 'file:read',
   fileReadBinary: 'file:read-binary',
+  fileCreateBinary: 'file:create-binary',
+  fileReadAny: 'file:read-any',
+  fileBackup: 'file:backup',
   fileWriteBinary: 'file:write-binary',
   fileSystemFont: 'file:system-font',
   fileWrite: 'file:write',
@@ -108,6 +113,7 @@ export const IPC = {
   aiFeynman: 'ai:feynman',
   aiGeneratePpt: 'ai:generate-ppt',
   aiSynthesize: 'ai:synthesize',
+  aiSummarizeDoc: 'ai:summarize-doc',
   aiUsageReport: 'ai:usage-report',
   aiFolderLinksPreview: 'ai:folder-links-preview',
   aiFolderLinksApply: 'ai:folder-links-apply',
@@ -154,6 +160,9 @@ export interface Api {
   file: {
     read(rel: string): Promise<FileContent>
     readBinary(rel: string): Promise<BinaryFileContent>
+    createBinary(rel: string, data: ArrayBuffer): Promise<{ rel: string; mtime: number }>
+    readAny(rel: string): Promise<BinaryFileContent>
+    backup(rel: string): Promise<string | null>
     writeBinary(rel: string, data: ArrayBuffer, baseMtime: number | null): Promise<SaveResult>
     systemFont(): Promise<ArrayBuffer | null>
     write(rel: string, content: string, baseMtime: number | null): Promise<SaveResult>
@@ -209,6 +218,7 @@ export interface Api {
     gradeQuiz(request: AiGradeRequest): Promise<QuizGrade>
     feynman(request: AiFeynmanRequest): Promise<AiFeynmanResult>
     synthesize(request: AiSynthesizeRequest): Promise<AiSynthesisResult>
+    summarizeDoc(request: DocSummaryRequest): Promise<DocSummaryResult>
     generatePpt(request: AiPptRequest): Promise<AiPptOutline>
     usageReport(): Promise<AiUsageReport>
     folderLinksPreview(dir: string): Promise<AiFolderLinkPreview>

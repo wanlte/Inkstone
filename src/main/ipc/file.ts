@@ -5,6 +5,7 @@ import { isDocumentFile, isViewableFile } from '../../shared/file-kind'
 import { sanitizeFileStem } from '../../shared/file-name'
 import { IPC } from '../../shared/ipc'
 import { isReservedRel } from '../../shared/reserved-paths'
+import { isToolInputFile } from '../../shared/tool-file-kind'
 import type {
   BinaryFileContent,
   FileContent,
@@ -24,7 +25,9 @@ import {
   writeTextFileAtomic
 } from '../lib/fs-utils'
 import {
+  backupToArchive,
   createNote,
+  createToolFile,
   makeDirectory,
   relocateFile,
   relocateImpact,
@@ -94,6 +97,37 @@ export function registerFileIpc(): void {
       data.set(buf)
       return { rel, data: data.buffer, mtime: await fileMtime(abs), size: buf.byteLength }
     }
+  )
+
+  ipcMain.handle(
+    IPC.fileCreateBinary,
+    async (_event, rel: string, data: ArrayBuffer): Promise<{ rel: string; mtime: number }> => {
+      if (!(data instanceof ArrayBuffer)) throw new Error('产物数据必须是 ArrayBuffer')
+      return createToolFile(requireRoot(), rel, data)
+    }
+  )
+
+  ipcMain.handle(
+    IPC.fileReadAny,
+    async (_event, rel: string): Promise<BinaryFileContent> => {
+      if (!isToolInputFile(rel) && !isDocumentFile(rel)) {
+        throw new Error(`不支持工具读取该文件: ${rel}`)
+      }
+      assertNotReserved(rel)
+      const root = requireRoot()
+      const abs = resolveInsideVault(root, rel)
+      const buf = await readFile(abs)
+      if (buf.byteLength > MAX_DOCUMENT_BYTES) {
+        throw new Error(`文件超过 ${Math.round(MAX_DOCUMENT_BYTES / 1024 / 1024)}MB，无法读取`)
+      }
+      const data = new Uint8Array(buf.byteLength)
+      data.set(buf)
+      return { rel, data: data.buffer, mtime: await fileMtime(abs), size: buf.byteLength }
+    }
+  )
+
+  ipcMain.handle(IPC.fileBackup, async (_event, rel: string): Promise<string | null> =>
+    backupToArchive(requireRoot(), rel)
   )
 
   // 覆盖式改写需要写入中文，pdf-lib 必须嵌入 TTF 字体；从系统读取，避免打包 10MB 字库
