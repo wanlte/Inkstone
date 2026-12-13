@@ -1,4 +1,4 @@
-import { mkdir, rename as renamePath, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, rename as renamePath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { IPC } from '../../shared/ipc'
 import { linkWouldBreak, rewriteReferences } from '../../shared/link-relocate'
@@ -148,6 +148,32 @@ export async function createToolFile(
   vaultWatcher.noteSelfWrite(normalized, hashContent(Buffer.from(bytes).toString('base64')))
   broadcast(IPC.evtTreeChanged)
   return { rel: normalized, mtime: await fileMtime(abs) }
+}
+
+/** G7：把原文件【复制】到 .archive 并追加时间戳；不移动原文件，供覆盖型编辑前调用 */
+export async function backupToArchive(root: string, rel: string): Promise<string | null> {
+  const normalized = normalizeRel(rel)
+  if (!normalized || isReservedRel(normalized)) return null
+  const abs = resolveInsideVault(root, normalized)
+  try {
+    if (!(await stat(abs)).isFile()) return null
+  } catch {
+    return null
+  }
+
+  const segments = normalized.split('/')
+  const stamp = archiveStamp()
+  const name = segments[segments.length - 1]
+  const dot = name.lastIndexOf('.')
+  const archived = dot > 0
+    ? `${name.slice(0, dot)}-${stamp}${name.slice(dot)}`
+    : `${name}-${stamp}`
+  const parentDir = path.join(root, '.archive', ...segments.slice(0, -1))
+  await mkdir(parentDir, { recursive: true })
+  await copyFile(abs, path.join(parentDir, archived))
+  return [...segments.slice(0, -1), archived].length > 0
+    ? `.archive/${[...segments.slice(0, -1), archived].join('/')}`
+    : null
 }
 
 export async function makeDirectory(root: string, rel: string): Promise<void> {
