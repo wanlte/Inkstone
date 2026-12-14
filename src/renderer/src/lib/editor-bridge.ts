@@ -22,6 +22,20 @@ function focusAt(view: EditorView, pos: number): void {
   view.focus()
 }
 
+/** 把 1-based 行号夹到文档范围；空文档视为 1 行 */
+export function clampLine(line: number, totalLines: number): number {
+  return Math.min(Math.max(Math.floor(line), 1), Math.max(totalLines, 1))
+}
+
+/** 目录 line 跳转：定位到指定行并居中聚焦；无编辑器返回 false */
+export function revealLineInEditor(line: number): boolean {
+  if (!activeView) return false
+  const target = clampLine(line, activeView.state.doc.lines)
+  const pos = activeView.state.doc.line(target).from
+  focusAt(activeView, pos)
+  return true
+}
+
 /** 把正文中首个未链接的出现替换为 [[链接]]，失败返回 false */
 export function replaceFirstUnlinkedOccurrence(term: string, linkText: string): boolean {
   if (!activeView) return false
