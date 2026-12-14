@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import { applyTocEvent, flattenHeadings, TOC_INITIAL } from '../src/renderer/src/stores/toc-events'
 import type { TocNode } from '../src/shared/toc-model'
+import { useTocStore } from '../src/renderer/src/stores/tocStore'
 
 // 顶部：tocStore 依赖 api（window.api），node 下必须 mock
 vi.mock('../src/renderer/src/api', () => ({ api: { toc: { generate: vi.fn() } } }))
@@ -44,9 +45,8 @@ it('loading/ai/error/activate/mode 迁移', () => {
   expect(s.mode).toBe('ai')
 })
 
-it('store 薄封装暴露完整动作', async () => {
-  const mod = await import('../src/renderer/src/stores/tocStore')
-  const state = mod.useTocStore.getState()
+it('store 薄封装暴露完整动作', () => {
+  const state = useTocStore.getState()
   for (const key of ['ensureLocal', 'generate', 'setMode', 'activate', 'invalidate'] as const) {
     expect(typeof state[key]).toBe('function')
   }
