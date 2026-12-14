@@ -448,7 +448,7 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
           <span className="doc-tool-sep" />
           <button disabled={busy} onClick={() => openTool('watermark')}>水印</button>
           <button disabled={busy} onClick={() => openTool('highlight')}>高亮</button>
-          <button disabled={busy} onClick={() => openTool('rewrite')} title="覆盖式改写：框选原文区域后写入新文字">改写</button>
+          <button disabled={busy} onClick={() => openTool('rewrite')} title="改写文字：框选原文区域后直接替换（移除原文后原位写入）">改写</button>
           <button disabled={busy} onClick={() => openTool('form')}>表单</button>
           <button disabled={busy} onClick={() => openTool('merge')}>合并</button>
           <button disabled={busy} onClick={() => openTool('split')} title="按页码范围拆分为多个新 PDF">拆分…</button>
@@ -502,7 +502,7 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
                 <>
                   <p className="pdf-hint">
                     {dialog === 'rewrite'
-                      ? '在下方页面拖拽框选要改写的文字区域，然后输入新文字。仅对白底文本型 PDF 有效，扫描件/图片背景不适用。'
+                      ? '在下方页面拖拽框选要改写的文字区域，然后输入新文字。会直接从 PDF 内容流移除原文并原位写入新文字；扫描件/图片无法定位原文时改用背景色遮盖。'
                       : '在下方页面拖拽框选要高亮的区域。'}
                   </p>
                   <label>{dialog === 'rewrite' ? '替换文字' : '批注内容'}</label>

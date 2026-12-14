@@ -10,11 +10,16 @@ import {
   PDFDocument,
   PDFDropdown,
   PDFName,
+  PDFPage,
+  PDFRawStream,
+  PDFStream,
   PDFTextField,
   StandardFonts,
+  decodePDFRawStream,
   degrees,
   rgb
 } from 'pdf-lib'
+import { removeTextInRect, type PdfRect, type RemovedSpan } from './pdf-content-stream'
 
 /** 编辑操作的结果，带一个人类可读的说明 */
 export interface PdfEditResult {
@@ -220,8 +225,82 @@ export async function listFormFields(data: ArrayBuffer): Promise<Array<{ name: s
   }))
 }
 
+/* ------------------------------------------------------------------ */
+/* PDF 内容流真覆盖（WPS「直接改字」式）                                 */
+/* ------------------------------------------------------------------ */
+
+/** 把内容流解码为二进制；不支持的编码或损坏返回 null（调用方回退遮盖写入） */
+function decodePdfStream(stream: PDFStream): Uint8Array | null {
+  if (!(stream instanceof PDFRawStream)) return null
+  try {
+    return decodePDFRawStream(stream).decode()
+  } catch {
+    return null
+  }
+}
+
+/** 按 1:1 字节映射转成字符串，保证改写后的内容流字节不丢失 */
+function bytesToLatin1(bytes: Uint8Array): string {
+  const CHUNK = 0x8000
+  let out = ''
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    const slice = bytes.subarray(i, i + CHUNK)
+    out += String.fromCharCode.apply(null, Array.from(slice))
+  }
+  return out
+}
+
+function latin1ToBytes(text: string): Uint8Array {
+  const out = new Uint8Array(text.length)
+  for (let i = 0; i < text.length; i += 1) out[i] = text.charCodeAt(i) & 0xff
+  return out
+}
+
+/** 读取页面完整内容流（多个流按顺序拼接）；任何一段无法解码时返回 null */
+function readPageContent(page: PDFPage): string | null {
+  const contents = page.node.Contents()
+  if (!contents) return ''
+  const streams: PDFStream[] = []
+  if (contents instanceof PDFArray) {
+    for (const item of contents.asArray()) {
+      const resolved = page.doc.context.lookup(item)
+      if (resolved instanceof PDFStream) streams.push(resolved)
+    }
+  } else if (contents instanceof PDFStream) {
+    streams.push(contents)
+  }
+  let text = ''
+  for (const stream of streams) {
+    const bytes = decodePdfStream(stream)
+    if (!bytes) return null
+    text += `${bytesToLatin1(bytes)}\n`
+  }
+  return text
+}
+
 /**
- * 覆盖式改写：在指定页的矩形区域内，用背景色遮盖原文，再写上新文字。
+ * 尝试从内容流中真正删除矩形内的原始文字。
+ * 命中时把页面 Contents 换成清理后的单一 Flate 流，并返回原始文字的位置/样式，
+ * 供调用方在原位写入新文字；未命中或无法解码时返回 null（调用方走遮盖回退）。
+ */
+function eraseOriginalText(page: PDFPage, rect: PdfRect): RemovedSpan[] | null {
+  const content = readPageContent(page)
+  if (content === null) return null
+  const result = removeTextInRect(content, rect)
+  if (result.removed.length === 0) return null
+  const stream = page.doc.context.flateStream(latin1ToBytes(result.content))
+  const ref = page.doc.context.register(stream)
+  // 始终写成数组：page.node.normalized 可能已置位，addContentStream 会直接 push 数组
+  page.node.set(PDFName.of('Contents'), page.doc.context.obj([ref]))
+  return result.removed
+}
+
+/**
+ * 覆盖式改写：
+ * 1) 首选从页面内容流中真正删除框选范围内的原文字（WPS「直接改字」式），
+ *    在原位置按原字号 / 颜色 / 旋转写入新文字，不留白块；
+ * 2) 若内容流中找不到可定位文字（扫描件、图片、Form XObject 等），回退为
+ *    背景色遮盖 + 写入新文字。
  * fontBytes 必须是 TTF（中文需系统字体），坐标原点在左下。
  */
 export async function replaceText(
@@ -241,10 +320,34 @@ export async function replaceText(
     ? await doc.embedFont(fontBytes, { subset: true })
     : await doc.embedFont(STANDARD_FONT)
   const page = pages[pageIndex]
-  const fontSize = Math.min(48, Math.max(6, options.fontSize ?? Math.min(rect.height * 0.8, 14)))
-  const bg = parseHexColor(options.background ?? '#FFFFFF')
+  const fallbackSize = Math.min(48, Math.max(6, options.fontSize ?? Math.min(rect.height * 0.8, 14)))
 
-  // 遮盖原文
+  const removed = eraseOriginalText(page, rect)
+  if (removed) {
+    const anchor = removed[0]
+    const preferred = options.fontSize ?? (anchor.fontSize > 0 ? anchor.fontSize : fallbackSize)
+    let fontSize = Math.min(48, Math.max(6, preferred))
+    // 新文字过长时缩到选框宽度内，避免盖住右侧内容
+    const maxWidth = Math.max(rect.width, 4)
+    const naturalWidth = font.widthOfTextAtSize(text, fontSize)
+    if (naturalWidth > maxWidth) {
+      fontSize = Math.max(6, fontSize * (maxWidth / naturalWidth))
+    }
+    const rotation = Math.abs(anchor.rotation) > 0.01 ? (anchor.rotation * 180) / Math.PI : 0
+    page.drawText(text, {
+      x: anchor.originX,
+      y: anchor.originY,
+      size: fontSize,
+      font,
+      color: rgb(anchor.color.r, anchor.color.g, anchor.color.b),
+      ...(rotation !== 0 ? { rotate: degrees(rotation) } : {})
+    })
+    return finish(doc, `已改写第 ${pageIndex + 1} 页的一处文字（原内容已从内容流移除）`)
+  }
+
+  // 回退：扫描件 / 文字在 XObject 内等无法从内容流定位的情况，用背景色遮盖
+  const fontSize = fallbackSize
+  const bg = parseHexColor(options.background ?? '#FFFFFF')
   page.drawRectangle({
     x: rect.x,
     y: rect.y,
@@ -252,7 +355,6 @@ export async function replaceText(
     height: Math.max(4, rect.height),
     color: bg
   })
-  // 写新文字（基线略上移，贴合矩形）
   page.drawText(text, {
     x: rect.x + 1,
     y: rect.y + Math.max(2, (rect.height - fontSize) / 2),
@@ -260,7 +362,7 @@ export async function replaceText(
     font,
     color: rgb(0.1, 0.1, 0.1)
   })
-  return finish(doc, `已改写第 ${pageIndex + 1} 页的一处文字`)
+  return finish(doc, `已改写第 ${pageIndex + 1} 页的一处文字（未定位到可删除的原文，已用背景遮盖）`)
 }
 
 function parseHexColor(hex: string): ReturnType<typeof rgb> {
