@@ -99,7 +99,13 @@ export function WordViewer({ data, docKey }: Props): React.JSX.Element {
         {error && <div className="doc-error">Word 解析失败：{error}</div>}
         {html === null && !error && <div className="doc-loading">正在打开 Word 文档…</div>}
         {html !== null && (
-          <iframe ref={frameRef} className="doc-frame" title={`Word 预览：${name}`} srcDoc={html} sandbox="" />
+          <iframe
+            ref={frameRef}
+            className="doc-frame"
+            title={`Word 预览：${name}`}
+            srcDoc={html}
+            sandbox="allow-same-origin"
+          />
         )}
       </div>
     </div>

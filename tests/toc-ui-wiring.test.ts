@@ -48,6 +48,7 @@ it('Word 查看器注册锚点跳转', () => {
   expect(src).toContain('wordAnchorBridge.register')
   expect(src).toContain('injectHeadingIds')
   expect(src).toContain('scrollIntoView')
+  expect(src).toContain('sandbox="allow-same-origin"')
 })
 
 it('PPT 查看器注册幻灯片跳转', () => {
