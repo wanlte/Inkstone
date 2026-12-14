@@ -53,7 +53,7 @@ export function PptViewer({ data, docKey }: Props): React.JSX.Element {
           PPT · {slides ? `${slides.length} 页文字内容` : '只读预览'}
         </span>
         <button
-          className="doc-tool-btn"
+          className="doc-tool-btn doc-tool-btn-text"
           title="抽取正文为 md 笔记（与右键工具一致）"
           disabled={!name}
           onClick={() => {
