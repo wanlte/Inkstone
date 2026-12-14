@@ -114,6 +114,9 @@ const api: Api = {
       }
     }
   },
+  toc: {
+    generate: (request) => ipcRenderer.invoke(IPC.tocGenerate, request)
+  },
   events: {
     append: (request) => ipcRenderer.invoke(IPC.eventsAppend, request),
     query: (options) => ipcRenderer.invoke(IPC.eventsQuery, options),

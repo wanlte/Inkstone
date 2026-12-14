@@ -33,6 +33,8 @@ import type {
   DailyReviewCandidate,
   DocSummaryRequest,
   DocSummaryResult,
+  TocGenerateRequest,
+  TocGenerateResult,
   EventAppendRequest,
   EventQueryOptions,
   BinaryFileContent,
@@ -114,6 +116,7 @@ export const IPC = {
   aiGeneratePpt: 'ai:generate-ppt',
   aiSynthesize: 'ai:synthesize',
   aiSummarizeDoc: 'ai:summarize-doc',
+  tocGenerate: 'toc:generate',
   aiUsageReport: 'ai:usage-report',
   aiFolderLinksPreview: 'ai:folder-links-preview',
   aiFolderLinksApply: 'ai:folder-links-apply',
@@ -234,6 +237,9 @@ export interface Api {
       onDone(cb: (event: AiDoneEvent) => void): () => void
       onError(cb: (event: AiErrorEvent) => void): () => void
     }
+  }
+  toc: {
+    generate(request: TocGenerateRequest): Promise<TocGenerateResult>
   }
   events: {
     append(request: EventAppendRequest): Promise<void>
