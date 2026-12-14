@@ -28,3 +28,10 @@ it('Markdown 编辑区右键含目录入口', () => {
   expect(src).toContain('tocMenuItems()')
   expect(src).toContain('openTocAndGenerate')
 })
+
+it('HTML 编辑区右键含目录入口', () => {
+  const src = read('src/renderer/src/components/editor/HtmlFilePane.tsx')
+  expect(src).toContain('onContextMenu')
+  expect(src).toContain('tocMenuItems()')
+  expect(src).toContain('openTocDrawer')
+})
