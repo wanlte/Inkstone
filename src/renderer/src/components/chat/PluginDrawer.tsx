@@ -64,7 +64,7 @@ export function PluginDrawer({ onClose, onCreate }: PluginDrawerProps): React.JS
           </button>
         </div>
         <span className="spacer" />
-        <button className="chat-clear-btn" onClick={onClose}>
+        <button className="chat-session-close" onClick={onClose}>
           收起
         </button>
       </div>

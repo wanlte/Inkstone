@@ -8,6 +8,7 @@ import { usePluginStore } from '../../stores/pluginStore'
 import { useUiStore } from '../../stores/uiStore'
 import { useVaultStore } from '../../stores/vaultStore'
 import { totalsText } from '../../lib/usage-format'
+import { useDragHeight } from '../../lib/use-drag-height'
 import { UsageLine } from '../ai/UsageLine'
 import { AiFileOpsCard } from './AiFileOpsCard'
 import { HtmlPreviewCard } from './HtmlPreviewCard'
@@ -30,8 +31,8 @@ function extractHtmlBlocks(content: string): string[] {
 }
 
 const SCOPES: { value: ChatScope; label: string }[] = [
-  { value: 'note', label: '当前笔记' },
-  { value: 'folder', label: '当前文件夹' },
+  { value: 'note', label: '笔记' },
+  { value: 'folder', label: '文件夹' },
   { value: 'vault', label: '全库' }
 ]
 
@@ -96,8 +97,15 @@ export function ChatPage(): React.JSX.Element {
   const [sessionsOpen, setSessionsOpen] = useState(false)
   const [creatorOpen, setCreatorOpen] = useState(false)
   const [reusePaths, setReusePaths] = useState<string[] | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const composer = useDragHeight({
+    storageKey: 'lkb-chat-composer-h',
+    min: 56,
+    max: 280,
+    initial: 82
+  })
 
   useEffect(() => {
     void useChatPageStore.getState().loadUsage()
@@ -113,6 +121,13 @@ export function ChatPage(): React.JSX.Element {
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [messages, streamingText])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const close = (): void => setMenuOpen(false)
+    window.addEventListener('click', close)
+    return () => window.removeEventListener('click', close)
+  }, [menuOpen])
 
   const folderDir = activePath ? dirOf(activePath) : scopeDir
   const scopeHint =
@@ -181,12 +196,12 @@ export function ChatPage(): React.JSX.Element {
     <div className="chat-page">
       <div className="chat-page-head">
         <div className="chat-page-title-row">
-          <span className="chat-page-title">AI 对话</span>
           <div className="chat-scope-switch">
             {SCOPES.map((item) => (
               <button
                 key={item.value}
                 className={scope === item.value ? 'active' : ''}
+                title={item.value === 'note' ? '围绕当前打开的笔记提问' : undefined}
                 disabled={item.value === 'note' && !activePath && scope !== 'note'}
                 onClick={() => useChatPageStore.getState().setScope(item.value)}
               >
@@ -194,9 +209,12 @@ export function ChatPage(): React.JSX.Element {
               </button>
             ))}
           </div>
+          <span className="chat-scope-hint" title={scopeHint}>
+            {scopeHint}
+          </span>
           <span className="spacer" />
           <button
-            className="chat-layout-btn"
+            className="chat-head-btn"
             title="开始新对话，当前对话会保留在历史会话里"
             onClick={() => {
               useChatPageStore.getState().newSession()
@@ -206,47 +224,56 @@ export function ChatPage(): React.JSX.Element {
             ＋ 新对话
           </button>
           <button
-            className={`chat-layout-btn${sessionsOpen ? ' active' : ''}`}
+            className={`chat-head-btn${sessionsOpen ? ' active' : ''}`}
             title="查看历史会话，可切换或删除"
             onClick={() => setSessionsOpen((open) => !open)}
           >
-            会话{sessions.length > 0 ? `（${sessions.length}）` : ''}
+            会话{sessions.length > 0 ? ` ${sessions.length}` : ''}
           </button>
-          <button
-            className="chat-layout-btn"
-            title={
-              inSplit
-                ? '切换为全屏对话'
-                : '切换为并排对话：左侧继续查看和编辑笔记'
-            }
-            onClick={toggleLayout}
-          >
-            {inSplit ? '⛶ 全屏' : '◫ 并排'}
-          </button>
-          {messages.length > 0 && (
+          <div className="chat-head-more">
             <button
-              className="chat-clear-btn"
-              onClick={() => useChatPageStore.getState().clear()}
-              disabled={streaming}
+              className="chat-head-btn"
+              title="更多"
+              onClick={(event) => {
+                event.stopPropagation()
+                setMenuOpen((open) => !open)
+              }}
             >
-              清空对话
+              ⋯
             </button>
-          )}
-        </div>
-        <div className="chat-page-meta">
-          <span className="chat-scope-hint" title={scopeHint}>
-            {scope === 'note' ? '笔记：' : scope === 'folder' ? '文件夹：' : '范围：'}
-            {scopeHint}
-          </span>
-          {usage && (
-            <>
-              <span className="chat-usage-item">今日 {totalsText(usage.today)}</span>
-              <span className="chat-usage-item">本月 {totalsText(usage.month)}</span>
-              <span className={`chat-price-badge ${usage.peakNow ? 'peak' : ''}`}>
-                {usage.peakNow ? '当前高峰计价' : '当前低谷计价'}
-              </span>
-            </>
-          )}
+            {menuOpen && (
+              <div className="chat-head-menu" onClick={(event) => event.stopPropagation()}>
+                <button
+                  onClick={() => {
+                    setMenuOpen(false)
+                    toggleLayout()
+                  }}
+                >
+                  {inSplit ? '切换为全屏对话' : '切换为并排对话'}
+                </button>
+                {messages.length > 0 && (
+                  <button
+                    disabled={streaming}
+                    onClick={() => {
+                      setMenuOpen(false)
+                      useChatPageStore.getState().clear()
+                    }}
+                  >
+                    清空当前对话
+                  </button>
+                )}
+                {usage && (
+                  <div className="chat-head-menu-info">
+                    <span>今日 {totalsText(usage.today)}</span>
+                    <span>本月 {totalsText(usage.month)}</span>
+                    <span className={usage.peakNow ? 'peak' : ''}>
+                      {usage.peakNow ? '高峰计价' : '低谷计价'}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -331,7 +358,7 @@ export function ChatPage(): React.JSX.Element {
         ))}
         <span className="spacer" />
         <button className="chat-plugin-manage" onClick={() => setDrawerOpen((open) => !open)}>
-          插件与事件
+          插件
         </button>
       </div>
 
@@ -448,53 +475,69 @@ export function ChatPage(): React.JSX.Element {
 
       {error && <div className="chat-page-error">{error}</div>}
 
-      <div className="chat-page-input">
-        <textarea
-          ref={inputRef}
-          rows={3}
-          placeholder={
-            scope === 'note' && !activePath
-              ? '先打开一篇笔记，或切换问答范围'
-              : allowFileOps
-                ? '描述要新建、修改、追加或移动的笔记，Enter 发送，Shift+Enter 换行'
-                : '对当前范围提问，Enter 发送，Shift+Enter 换行'
-          }
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          disabled={(scope === 'note' && !activePath) || planning}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault()
-              void send()
+      <div className="chat-composer">
+        <div
+          className="chat-composer-handle"
+          role="separator"
+          aria-orientation="horizontal"
+          title="拖动调整输入框高度，双击复位"
+          onPointerDown={composer.onHandlePointerDown}
+          onDoubleClick={composer.onHandleDoubleClick}
+        >
+          <span className="chat-composer-grip" />
+        </div>
+        <div className="chat-composer-box">
+          <textarea
+            ref={inputRef}
+            className="chat-composer-input"
+            style={{ height: composer.height }}
+            placeholder={
+              scope === 'note' && !activePath
+                ? '先打开一篇笔记，或切换问答范围'
+                : allowFileOps
+                  ? '描述要新建、修改、追加或移动的笔记，Enter 发送，Shift+Enter 换行'
+                  : '对当前范围提问，Enter 发送，Shift+Enter 换行'
             }
-          }}
-        />
-        <div className="chat-page-input-actions">
-          <label
-            className={`chat-fileops-toggle${allowFileOps ? ' on' : ''}`}
-            title="开启后 AI 只给出文件改动预览，勾选确认后才会写入磁盘"
-          >
-            <input
-              type="checkbox"
-              checked={allowFileOps}
-              disabled={streaming || planning}
-              onChange={(event) => useChatPageStore.getState().setAllowFileOps(event.target.checked)}
-            />
-            允许改文件
-          </label>
-          <span className="chat-input-hint">
-            {triggerHint ??
-              (allowFileOps
-                ? 'AI 会先给出改动预览，确认后才写入磁盘，可整批撤销'
-                : '回答会引用具体笔记路径，可点击来源打开检查')}
-          </span>
-          {streaming ? (
-            <button onClick={() => useChatPageStore.getState().stop()}>停止</button>
-          ) : (
-            <button onClick={() => void send()} disabled={!text.trim() || planning}>
-              {planning ? '规划中…' : '发送'}
-            </button>
-          )}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            disabled={(scope === 'note' && !activePath) || planning}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                void send()
+              }
+            }}
+          />
+          <div className="chat-composer-foot">
+            <label
+              className={`chat-fileops-toggle${allowFileOps ? ' on' : ''}`}
+              title="开启后 AI 只给出文件改动预览，勾选确认后才会写入磁盘"
+            >
+              <input
+                type="checkbox"
+                checked={allowFileOps}
+                disabled={streaming || planning}
+                onChange={(event) =>
+                  useChatPageStore.getState().setAllowFileOps(event.target.checked)
+                }
+              />
+              允许改文件
+            </label>
+            <span className="chat-input-hint">{triggerHint}</span>
+            {streaming ? (
+              <button className="chat-send-btn stop" onClick={() => useChatPageStore.getState().stop()}>
+                停止
+              </button>
+            ) : (
+              <button
+                className="chat-send-btn"
+                onClick={() => void send()}
+                disabled={!text.trim() || planning}
+              >
+                {planning ? '规划中…' : '发送'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
       {creatorOpen && <PluginCreatorDialog onClose={() => setCreatorOpen(false)} />}
