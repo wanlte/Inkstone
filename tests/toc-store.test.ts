@@ -1,7 +1,10 @@
 // tests/toc-store.test.ts
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { applyTocEvent, flattenHeadings, TOC_INITIAL } from '../src/renderer/src/stores/toc-events'
 import type { TocNode } from '../src/shared/toc-model'
+
+// 顶部：tocStore 依赖 api（window.api），node 下必须 mock
+vi.mock('../src/renderer/src/api', () => ({ api: { toc: { generate: vi.fn() } } }))
 
 const tree: TocNode[] = [
   { id: 'local-0-标题', title: '标题', level: 1, source: 'local', target: { kind: 'line', line: 1 }, children: [
@@ -39,4 +42,12 @@ it('loading/ai/error/activate/mode 迁移', () => {
   expect(s.message).toContain('已显示本地目录')
   s = applyTocEvent(s, { type: 'mode', mode: 'ai' })
   expect(s.mode).toBe('ai')
+})
+
+it('store 薄封装暴露完整动作', async () => {
+  const mod = await import('../src/renderer/src/stores/tocStore')
+  const state = mod.useTocStore.getState()
+  for (const key of ['ensureLocal', 'generate', 'setMode', 'activate', 'invalidate'] as const) {
+    expect(typeof state[key]).toBe('function')
+  }
 })
