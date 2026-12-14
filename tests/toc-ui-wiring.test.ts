@@ -42,3 +42,10 @@ it('预览区注册锚点跳转', () => {
   expect(src).toContain('previewAnchorBridge.register')
   expect(src).toContain('scrollIntoView')
 })
+
+it('Word 查看器注册锚点跳转', () => {
+  const src = read('src/renderer/src/components/documents/WordViewer.tsx')
+  expect(src).toContain('wordAnchorBridge.register')
+  expect(src).toContain('injectHeadingIds')
+  expect(src).toContain('scrollIntoView')
+})
