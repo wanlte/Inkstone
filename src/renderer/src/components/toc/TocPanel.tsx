@@ -43,7 +43,11 @@ export function TocPanel(): React.JSX.Element {
         : []
       target = recalibrateLineTarget(target, node.title, fresh)
     }
-    dispatchTocJump(target, kind)
+    try {
+      dispatchTocJump(target, kind)
+    } catch {
+      /* 跳转失败不应阻断目录项激活与高亮 */
+    }
     useTocStore.getState().activate(node.id)
   }
 

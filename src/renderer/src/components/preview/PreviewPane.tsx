@@ -16,7 +16,7 @@ export function PreviewPane(): React.JSX.Element {
   useEffect(
     () =>
       previewAnchorBridge.register((slug) => {
-        const el = hostRef.current?.querySelector(`[id="${slug}"]`)
+        const el = hostRef.current?.querySelector(`[id="${CSS.escape(slug)}"]`)
         if (!el) return false
         el.scrollIntoView({ block: 'start' })
         return true

@@ -14,6 +14,14 @@ describe('slug 规则同源', () => {
     expect(normalizeHeading('第一章  概述')).toBe(normalizeHeading('第一章 概述'))
     expect(normalizeHeading('AI-概述')).toBe(normalizeHeading('AI 概述'))
   })
+  it('slugify 输出不含 CSS 选择器危险字符', () => {
+    for (const t of ['The "Big Bang" Theory', "it's", 'a\\b', 'a-"q"\\b']) {
+      const s = slugify(t)
+      expect(s).not.toContain('"')
+      expect(s).not.toContain('\\')
+      expect(() => `[id="${s}"]`).not.toThrow()
+    }
+  })
 })
 
 it('buildTocTree 按 level 正确嵌套', () => {

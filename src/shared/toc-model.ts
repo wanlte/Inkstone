@@ -32,7 +32,7 @@ export function slugify(title: string): string {
     title
       .trim()
       .toLowerCase()
-      .replace(/[`*_~[\]()#<>《》,.，。：:；;！!？?\/\s]+/g, '-')
+      .replace(/[`*_~[\]()#<>《》,.，。：:；;！!？?\/"'\\\s]+/g, '-')
       .replace(/-+/g, '-')
       .replace(/^-|-$/g, '') || 'section'
   )

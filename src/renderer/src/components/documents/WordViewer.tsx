@@ -59,7 +59,7 @@ export function WordViewer({ data, docKey }: Props): React.JSX.Element {
     () =>
       wordAnchorBridge.register((slug) => {
         const doc = frameRef.current?.contentDocument
-        const el = doc?.querySelector(`[id="${slug}"]`)
+        const el = doc?.querySelector(`[id="${CSS.escape(slug)}"]`)
         if (!el) return false
         el.scrollIntoView({ block: 'start' })
         return true

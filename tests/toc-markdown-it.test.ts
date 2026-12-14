@@ -29,3 +29,14 @@ it('Word 标题含 & 时注入 id 与目录 slug 一致', () => {
   expect(domIds).toEqual(slugs)
   expect(domIds).toHaveLength(3)
 })
+
+it('Word 标题含引号时注入 id 不含裸引号', () => {
+  const html = '<h1>A "quoted" title</h1><h2>back\\slash</h2>'
+  const injected = injectHeadingIds(html)
+  const ids = [...injected.matchAll(/id="([^"]*)"/g)].map((m) => m[1])
+  expect(ids).toHaveLength(2)
+  for (const id of ids) {
+    expect(id).not.toContain('"')
+    expect(id).not.toContain('\\')
+  }
+})
