@@ -49,3 +49,10 @@ it('Word 查看器注册锚点跳转', () => {
   expect(src).toContain('injectHeadingIds')
   expect(src).toContain('scrollIntoView')
 })
+
+it('PPT 查看器注册幻灯片跳转', () => {
+  const src = read('src/renderer/src/components/documents/PptViewer.tsx')
+  expect(src).toContain('pptSlideBridge.register')
+  expect(src).toContain('toc-slide-')
+  expect(src).toContain('scrollIntoView')
+})
