@@ -12,3 +12,12 @@ it('TocPanel 提供模式切换/生成/点击分发', () => {
   expect(src).toContain('AI 生成')
   expect(src).toContain('title={row.jumpable ? row.node.title : ')
 })
+
+it('格式工具条含目录下拉，且顶栏未被改动', () => {
+  const toolbar = read('src/renderer/src/components/editor/FormatToolbar.tsx')
+  expect(toolbar).toContain('tocMenuItems()')
+  expect(toolbar).toContain('openTocDrawer')
+  expect(toolbar).toContain('openTocAndGenerate')
+  const topbar = read('src/renderer/src/components/layout/TopBar.tsx')
+  expect(topbar).not.toContain('toc')
+})
