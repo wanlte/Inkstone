@@ -184,6 +184,7 @@ export type AiUsageKind =
   | 'draft'
   | 'ppt-outline'
   | 'doc-summary'
+  | 'toc'
 
 export interface AiChatMessage {
   role: AiRole
@@ -548,6 +549,19 @@ export interface DocSummaryResult {
   points: string[]
   terms: Array<{ term: string; meaning: string }>
   questions: string[]
+  calls: number
+  usage?: AiUsage
+}
+
+/** AI 目录请求：正文由渲染进程抽取后传入（沿用 doc-summary 范式） */
+export interface TocGenerateRequest {
+  text: string
+  sourceRel: string
+  kind: 'markdown' | 'html' | 'pdf' | 'word' | 'ppt'
+}
+
+export interface TocGenerateResult {
+  items: Array<{ title: string; level: number; sourceTitle: string }>
   calls: number
   usage?: AiUsage
 }

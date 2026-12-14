@@ -32,6 +32,8 @@ import type {
   AiUsageReport,
   DocSummaryRequest,
   DocSummaryResult,
+  TocGenerateRequest,
+  TocGenerateResult,
   LearningPath,
   QuizGrade,
   QuizQuestion
@@ -71,6 +73,7 @@ import {
 } from '../services/file-ops-ai-service'
 import { generatePptOutline } from '../services/ppt-service'
 import { summarizeDocument } from '../services/doc-summary-service'
+import { generateToc } from '../services/toc-service'
 import { getUsageReport } from '../services/usage-service'
 import { vaultService } from '../services/vault-service'
 import { appendEvent } from '../services/event-service'
@@ -320,6 +323,16 @@ export function registerAiIpc(): void {
         throw new Error('参数非法：没有可摘要的正文')
       }
       return summarizeDocument(requireAiConfig(), request.text)
+    }
+  )
+
+  ipcMain.handle(
+    IPC.tocGenerate,
+    (_event, request: TocGenerateRequest): Promise<TocGenerateResult> => {
+      if (!request || typeof request.text !== 'string' || !request.text.trim()) {
+        throw new Error('参数非法：没有可生成目录的正文')
+      }
+      return generateToc(requireAiConfig(), request.text)
     }
   )
 

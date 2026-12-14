@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import mammoth from 'mammoth'
 import { useDocStore } from '../../stores/docStore'
 import { runTool } from '../../lib/tools/runner'
+import { wordAnchorBridge } from '../../lib/toc/toc-bridge'
+import { injectHeadingIds } from '../../lib/toc/toc-markdown-it'
 
 interface Props {
   data: ArrayBuffer
@@ -33,6 +35,7 @@ export function WordViewer({ data, docKey }: Props): React.JSX.Element {
   const [html, setHtml] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const name = useDocStore.getState().path?.split('/').pop() ?? ''
+  const frameRef = useRef<HTMLIFrameElement>(null)
 
   useEffect(() => {
     let alive = true
@@ -41,7 +44,7 @@ export function WordViewer({ data, docKey }: Props): React.JSX.Element {
     void mammoth
       .convertToHtml({ arrayBuffer: data.slice(0) })
       .then((result) => {
-        if (alive) setHtml(HTML_SHELL(result.value))
+        if (alive) setHtml(HTML_SHELL(injectHeadingIds(result.value)))
       })
       .catch((err: unknown) => {
         if (alive) setError(err instanceof Error ? err.message : String(err))
@@ -51,6 +54,18 @@ export function WordViewer({ data, docKey }: Props): React.JSX.Element {
       alive = false
     }
   }, [docKey])
+
+  useEffect(
+    () =>
+      wordAnchorBridge.register((slug) => {
+        const doc = frameRef.current?.contentDocument
+        const el = doc?.querySelector(`[id="${CSS.escape(slug)}"]`)
+        if (!el) return false
+        el.scrollIntoView({ block: 'start' })
+        return true
+      }),
+    []
+  )
 
   return (
     <div className="doc-viewer word-viewer">
@@ -84,7 +99,13 @@ export function WordViewer({ data, docKey }: Props): React.JSX.Element {
         {error && <div className="doc-error">Word 解析失败：{error}</div>}
         {html === null && !error && <div className="doc-loading">正在打开 Word 文档…</div>}
         {html !== null && (
-          <iframe className="doc-frame" title={`Word 预览：${name}`} srcDoc={html} sandbox="" />
+          <iframe
+            ref={frameRef}
+            className="doc-frame"
+            title={`Word 预览：${name}`}
+            srcDoc={html}
+            sandbox="allow-same-origin"
+          />
         )}
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { markdown } from '@codemirror/lang-markdown'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
@@ -7,6 +7,8 @@ import { useDocStore } from '../../stores/docStore'
 import { useUiStore } from '../../stores/uiStore'
 import { useVaultStore } from '../../stores/vaultStore'
 import { registerEditorView } from '../../lib/editor-bridge'
+import { openTocAndGenerate, openTocDrawer } from '../../lib/toc/toc-actions'
+import { tocMenuItems } from '../../lib/toc/toc-entry'
 import { getEditorPosition, setEditorPosition } from '../../lib/editor-positions'
 import { focusModeExtension } from './focus-mode'
 import { formatKeymap } from './format-commands'
@@ -149,6 +151,7 @@ export function EditorPane(): React.JSX.Element {
   const focusMode = useUiStore((s) => s.focusMode)
   const typewriter = useUiStore((s) => s.typewriter)
   const vaultRoot = useVaultStore((s) => s.info?.root) ?? ''
+  const [tocMenu, setTocMenu] = useState<{ x: number; y: number } | null>(null)
 
   const options: EditorOptions = {
     livePreview: viewMode === 'write',
@@ -165,7 +168,15 @@ export function EditorPane(): React.JSX.Element {
   }
 
   return (
-    <div className="editor-pane" data-mode={viewMode}>
+    <div
+      className="editor-pane"
+      data-mode={viewMode}
+      onContextMenu={(event) => {
+        if (!(event.target as HTMLElement).closest('.cm-editor')) return
+        event.preventDefault()
+        setTocMenu({ x: event.clientX, y: event.clientY })
+      }}
+    >
       <FormatToolbar />
       <Editor
         key={`${path}:${externalRev}`}
@@ -174,6 +185,28 @@ export function EditorPane(): React.JSX.Element {
         onChange={(text) => useDocStore.getState().onEditorChange(text)}
         {...options}
       />
+      {tocMenu && (
+        <div
+          className="editor-toc-menu"
+          role="menu"
+          style={{ left: Math.min(tocMenu.x, window.innerWidth - 180), top: Math.min(tocMenu.y, window.innerHeight - 100) }}
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          {tocMenuItems().map((item) => (
+            <button
+              key={item.id}
+              role="menuitem"
+              onClick={() => {
+                setTocMenu(null)
+                if (item.id === 'open') openTocDrawer()
+                else openTocAndGenerate()
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

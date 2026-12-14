@@ -4,6 +4,8 @@ import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 import { useDocStore } from '../../stores/docStore'
+import { openTocAndGenerate, openTocDrawer } from '../../lib/toc/toc-actions'
+import { tocMenuItems } from '../../lib/toc/toc-entry'
 
 type HtmlViewMode = 'preview' | 'source'
 
@@ -58,6 +60,7 @@ export function HtmlFilePane(): React.JSX.Element {
   const [mode, setMode] = useState<HtmlViewMode>('preview')
   const [previewHtml, setPreviewHtml] = useState(content)
   const [refreshRev, setRefreshRev] = useState(0)
+  const [tocMenu, setTocMenu] = useState<{ x: number; y: number } | null>(null)
 
   // 预览跟随缓冲内容（含未保存修改），防抖避免输入过程中频繁重载页面
   useEffect(() => {
@@ -76,7 +79,13 @@ export function HtmlFilePane(): React.JSX.Element {
   const name = path.slice(path.lastIndexOf('/') + 1)
 
   return (
-    <div className="html-pane">
+    <div
+      className="html-pane"
+      onContextMenu={(event) => {
+        event.preventDefault()
+        setTocMenu({ x: event.clientX, y: event.clientY })
+      }}
+    >
       <div className="html-pane-toolbar">
         <span className="html-pane-name" title={path}>
           {name}
@@ -122,6 +131,28 @@ export function HtmlFilePane(): React.JSX.Element {
           initialText={content}
           onChange={(text) => useDocStore.getState().onEditorChange(text)}
         />
+      )}
+      {tocMenu && (
+        <div
+          className="editor-toc-menu"
+          role="menu"
+          style={{ left: Math.min(tocMenu.x, window.innerWidth - 180), top: Math.min(tocMenu.y, window.innerHeight - 100) }}
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          {tocMenuItems().map((item) => (
+            <button
+              key={item.id}
+              role="menuitem"
+              onClick={() => {
+                setTocMenu(null)
+                if (item.id === 'open') openTocDrawer()
+                else openTocAndGenerate()
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   )

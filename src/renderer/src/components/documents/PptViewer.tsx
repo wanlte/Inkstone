@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useDocStore } from '../../stores/docStore'
 import { parsePptx, type Slide } from '../../lib/tools/ppt-extract'
 import { runTool } from '../../lib/tools/runner'
+import { pptSlideBridge } from '../../lib/toc/toc-bridge'
 
 interface Props {
   data: ArrayBuffer
@@ -12,6 +13,17 @@ export function PptViewer({ data, docKey }: Props): React.JSX.Element {
   const [slides, setSlides] = useState<Slide[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const name = useDocStore.getState().path?.split('/').pop() ?? ''
+
+  useEffect(
+    () =>
+      pptSlideBridge.register((index) => {
+        const el = document.getElementById(`toc-slide-${index}`)
+        if (!el) return false
+        el.scrollIntoView({ block: 'start' })
+        return true
+      }),
+    []
+  )
 
   useEffect(() => {
     let alive = true
@@ -67,7 +79,7 @@ export function PptViewer({ data, docKey }: Props): React.JSX.Element {
           <div className="doc-error">该 PPT 没有可提取的文字（可能全部为图片）。</div>
         )}
         {slides?.map((slide) => (
-          <section className="ppt-slide" key={slide.index}>
+          <section className="ppt-slide" id={`toc-slide-${slide.index}`} key={slide.index}>
             <div className="ppt-slide-num">{slide.index}</div>
             <h3 className="ppt-slide-title">{slide.title}</h3>
             {slide.lines.length > 0 && (

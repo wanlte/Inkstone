@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { openTocAndGenerate, openTocDrawer } from '../../lib/toc/toc-actions'
+import { tocMenuItems } from '../../lib/toc/toc-entry'
 import { runEditorAction } from '../../lib/editor-bridge'
 import type { FormatAction } from './format-commands'
 
@@ -34,6 +37,8 @@ const GROUPS: ToolbarButton[][] = [
 ]
 
 export function FormatToolbar(): React.JSX.Element {
+  const [tocOpen, setTocOpen] = useState(false)
+
   return (
     <div className="format-toolbar" role="toolbar" aria-label="格式工具栏">
       {GROUPS.map((group, index) => (
@@ -52,6 +57,34 @@ export function FormatToolbar(): React.JSX.Element {
           ))}
         </div>
       ))}
+      <div className="format-group format-toc-group">
+        <button
+          className="format-btn format-toc-btn"
+          title="目录"
+          aria-label="目录"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setTocOpen((open) => !open)}
+        >
+          目录 ▾
+        </button>
+        {tocOpen && (
+          <div className="editor-toc-menu" role="menu">
+            {tocMenuItems().map((item) => (
+              <button
+                key={item.id}
+                role="menuitem"
+                onClick={() => {
+                  setTocOpen(false)
+                  if (item.id === 'open') openTocDrawer()
+                  else openTocAndGenerate()
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
