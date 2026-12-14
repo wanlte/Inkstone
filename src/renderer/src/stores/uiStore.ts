@@ -6,8 +6,15 @@ export type ThemePref = 'light' | 'dark' | 'system'
 export type AccentKey = 'blue' | 'green' | 'clay' | 'violet' | 'slate'
 export type Density = 'comfortable' | 'compact'
 export type ViewMode = 'write' | 'split' | 'source'
-export type DrawerTab = 'backlinks' | 'links' | 'ai' | 'graph'
+export type DrawerTab = 'backlinks' | 'links' | 'ai' | 'graph' | 'toc'
 export type MainView = 'editor' | 'graph' | 'chat'
+export const DRAWER_TITLES: Record<DrawerTab, string> = {
+  backlinks: '反向链接',
+  links: '链接建议',
+  ai: '学习教练',
+  graph: '关系图谱',
+  toc: '目录'
+}
 /** 设置弹窗的分类 */
 export type SettingsSection = 'appearance' | 'editor' | 'ai' | 'vault' | 'about'
 

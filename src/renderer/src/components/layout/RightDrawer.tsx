@@ -3,15 +3,9 @@ import { AiPanel } from '../ai/AiPanel'
 import { BacklinksPanel } from '../backlinks/BacklinksPanel'
 import { GraphPanel } from '../graph/GraphPanel'
 import { LinkSuggestPanel } from '../links/LinkSuggestPanel'
+import { TocPanel } from '../toc/TocPanel'
 import { useDocStore } from '../../stores/docStore'
-import { useUiStore, type DrawerTab } from '../../stores/uiStore'
-
-const TITLES: Record<DrawerTab, string> = {
-  backlinks: '反向链接',
-  links: '链接建议',
-  ai: '学习教练',
-  graph: '关系图谱'
-}
+import { DRAWER_TITLES, useUiStore } from '../../stores/uiStore'
 
 export function RightDrawer(): React.JSX.Element | null {
   const tab = useUiStore((s) => s.drawerTab)
@@ -30,9 +24,9 @@ export function RightDrawer(): React.JSX.Element | null {
   if (!tab) return null
 
   return (
-    <aside className="right-drawer" aria-label={TITLES[tab]}>
+    <aside className="right-drawer" aria-label={DRAWER_TITLES[tab]}>
       <div className="right-drawer-head">
-        <span className="right-drawer-title">{TITLES[tab]}</span>
+        <span className="right-drawer-title">{DRAWER_TITLES[tab]}</span>
         <button className="icon-btn" title="关闭（Esc）" aria-label="关闭" onClick={() => setDrawerTab(null)}>
           ×
         </button>
@@ -54,6 +48,15 @@ export function RightDrawer(): React.JSX.Element | null {
           </div>
         )}
         {tab === 'graph' && <GraphPanel />}
+        {tab === 'toc' && (
+          <div className="drawer-scroll">
+            {hasDoc ? (
+              <TocPanel />
+            ) : (
+              <div className="panel-empty">打开一篇文档后显示目录。</div>
+            )}
+          </div>
+        )}
       </div>
     </aside>
   )
