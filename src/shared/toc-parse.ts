@@ -26,10 +26,15 @@ export function parseMarkdownHeadings(text: string): RawHeading[] {
 
 const HTML_HEADING = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi
 
-function stripTags(html: string): string {
+/** 去标签 + 解码 HTML 实体；目录侧与 Word 注入侧共用这一份实现 */
+export function stripTags(html: string): string {
   return html
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&')
     .trim()
 }
