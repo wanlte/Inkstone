@@ -19,6 +19,7 @@ import {
 } from '../../lib/pdf-edit'
 import { PdfUndoStack } from '../../lib/pdf-undo-stack'
 import { runTool } from '../../lib/tools/runner'
+import { pdfPageBridge } from '../../lib/toc/toc-bridge'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 GlobalWorkerOptions.rendererSrc = rendererUrl
@@ -200,6 +201,19 @@ export function PdfViewer({ data, docKey }: Props): React.JSX.Element {
     setPage(next)
     void renderPage(next, scale)
   }
+
+  const gotoRef = useRef<(n: number) => void>(() => undefined)
+  gotoRef.current = goto
+
+  useEffect(
+    () =>
+      pdfPageBridge.register((page) => {
+        if (page < 1 || page > numPages) return false
+        gotoRef.current(page)
+        return true
+      }),
+    [numPages]
+  )
 
   const zoom = (delta: number): void => {
     const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale + delta))

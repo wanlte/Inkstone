@@ -56,3 +56,10 @@ it('PPT 查看器注册幻灯片跳转', () => {
   expect(src).toContain('toc-slide-')
   expect(src).toContain('scrollIntoView')
 })
+
+it('PDF 查看器注册页码跳转', () => {
+  const src = read('src/renderer/src/components/documents/PdfViewer.tsx')
+  expect(src).toContain('pdfPageBridge.register')
+  expect(src).toContain('gotoRef.current(page)')
+  expect(src).toContain('numPages')
+})
