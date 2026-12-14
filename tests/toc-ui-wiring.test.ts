@@ -21,3 +21,10 @@ it('格式工具条含目录下拉，且顶栏未被改动', () => {
   const topbar = read('src/renderer/src/components/layout/TopBar.tsx')
   expect(topbar).not.toContain('toc')
 })
+
+it('Markdown 编辑区右键含目录入口', () => {
+  const src = read('src/renderer/src/components/editor/EditorPane.tsx')
+  expect(src).toContain('onContextMenu')
+  expect(src).toContain('tocMenuItems()')
+  expect(src).toContain('openTocAndGenerate')
+})
