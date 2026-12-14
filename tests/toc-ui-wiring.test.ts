@@ -35,3 +35,10 @@ it('HTML 编辑区右键含目录入口', () => {
   expect(src).toContain('tocMenuItems()')
   expect(src).toContain('openTocDrawer')
 })
+
+it('预览区注册锚点跳转', () => {
+  const src = read('src/renderer/src/components/preview/PreviewPane.tsx')
+  expect(src).toContain('installTocSlug')
+  expect(src).toContain('previewAnchorBridge.register')
+  expect(src).toContain('scrollIntoView')
+})
