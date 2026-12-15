@@ -968,6 +968,16 @@ body.chat-split-resizing {
   cursor: col-resize;
 }
 
+/*
+ * 拖动分隔条时必须让内嵌 iframe 忽略指针事件。
+ * iframe 会把进入其区域的 mousemove/mouseup 全部吞进自己的文档，
+ * 主文档的 window 监听器收不到（实测 25 次移动丢成 0 次、mouseup 完全丢失），
+ * 表现为拖到文档区就卡住、松手也不生效。
+ */
+body.chat-split-resizing iframe {
+  pointer-events: none;
+}
+
 .chat-split-pane {
   flex-grow: 0;
   flex-shrink: 0;

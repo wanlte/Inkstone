@@ -61,7 +61,9 @@ export default function App(): React.JSX.Element {
   const chatSplit = useUiStore((s) => s.chatSplit)
   const chatSplitRatio = useUiStore((s) => s.chatSplitRatio)
   const splitRef = useRef<HTMLDivElement>(null)
-  const [dragRatio, setDragRatio] = useState<number | null>(null)
+  const chatPaneRef = useRef<HTMLElement>(null)
+  /** 拖动中标记：只在开始/结束时各变一次，不参与逐帧更新 */
+  const [dividerDragging, setDividerDragging] = useState(false)
   const [sideTab, setSideTab] = useState<SideTab>('files')
   const [quickOpen, setQuickOpen] = useState(false)
   const [captureOpen, setCaptureOpen] = useState(false)
@@ -219,26 +221,91 @@ export default function App(): React.JSX.Element {
     if (useUiStore.getState().drawerTab) useUiStore.getState().setDrawerTab(null)
   }
 
-  const handleDividerMouseDown = (event: React.MouseEvent<HTMLDivElement>): void => {
+  const handleDividerMouseDown = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
     event.preventDefault()
     const container = splitRef.current
     if (!container) return
     const rect = container.getBoundingClientRect()
     if (rect.width <= 0) return
-    const ratioFromX = (x: number): number => clampChatSplitRatio((rect.right - x) / rect.width)
+
+    const divider = event.currentTarget
+    const pane = chatPaneRef.current
+    // 指针捕获：保证指针移出分隔条（含移出窗口）后仍能收到 move/up，
+    // 不再依赖 window 冒泡，避免事件被其他元素或 iframe 截走。
+    try {
+      divider.setPointerCapture(event.pointerId)
+    } catch {
+      // 捕获失败时仍有 window 监听兜底
+    }
+
+    const ratioFromX = (x: number): number =>
+      clampChatSplitRatio((rect.right - x) / rect.width, rect.width)
+
     document.body.classList.add('chat-split-resizing')
-    const onMove = (moveEvent: MouseEvent): void => {
-      setDragRatio(ratioFromX(moveEvent.clientX))
-    }
-    const onUp = (upEvent: MouseEvent): void => {
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
+    setDividerDragging(true)
+    let done = false
+    let pending = ratioFromX(event.clientX)
+
+    const finish = (clientX: number | null): void => {
+      if (done) return
+      done = true
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('blur', onAbort)
+      window.removeEventListener('keydown', onKeyDown)
+      try {
+        divider.releasePointerCapture(event.pointerId)
+      } catch {
+        // 已释放或从未捕获
+      }
       document.body.classList.remove('chat-split-resizing')
-      useUiStore.getState().setChatSplitRatio(ratioFromX(upEvent.clientX))
-      setDragRatio(null)
+      setDividerDragging(false)
+      // 用最新的 pending 落库；下次渲染由 store 的 chatSplitRatio 接管宽度
+      useUiStore.getState().setChatSplitRatio(clientX !== null ? ratioFromX(clientX) : pending)
     }
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
+
+    /*
+     * 拖动期间直接写 style，不经过 React state。
+     * 若每次 pointermove 都 setState，整个 App（含 FileTree / DocumentViewer /
+     * ChatPage / RightDrawer）会逐帧重渲染，拖动明显发滞。这里用 rAF 合帧，
+     * 每帧最多写一次样式。
+     */
+    let rafId: number | null = null
+    const applyPending = (): void => {
+      rafId = null
+      if (pane) pane.style.flexBasis = `${(pending * 100).toFixed(4)}%`
+    }
+
+    const onMove = (moveEvent: PointerEvent): void => {
+      pending = ratioFromX(moveEvent.clientX)
+      if (rafId === null) rafId = window.requestAnimationFrame(applyPending)
+    }
+    const onUp = (upEvent: PointerEvent): void => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+        rafId = null
+      }
+      finish(upEvent.clientX)
+    }
+    // 失焦 / Esc 时按当前位置落库，防止拖动状态卡住导致面板继续跟随鼠标
+    const onAbort = (): void => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+        rafId = null
+      }
+      finish(null)
+    }
+    const onKeyDown = (keyEvent: KeyboardEvent): void => {
+      if (keyEvent.key === 'Escape') onAbort()
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    window.addEventListener('blur', onAbort)
+    window.addEventListener('keydown', onKeyDown)
   }
 
   return (
@@ -406,16 +473,17 @@ export default function App(): React.JSX.Element {
                   )}
                 </div>
                 <div
-                  className={`chat-split-divider${dragRatio !== null ? ' dragging' : ''}`}
+                  className={`chat-split-divider${dividerDragging ? ' dragging' : ''}`}
                   role="separator"
                   aria-orientation="vertical"
                   aria-label="调整对话面板宽度"
                   title="拖动调整对话面板宽度"
-                  onMouseDown={handleDividerMouseDown}
+                  onPointerDown={handleDividerMouseDown}
                 />
                 <section
                   className="chat-split-pane"
-                  style={{ flexBasis: `${(dragRatio ?? chatSplitRatio) * 100}%` }}
+                  ref={chatPaneRef}
+                  style={{ flexBasis: `${chatSplitRatio * 100}%` }}
                 >
                   <ChatPage />
                 </section>

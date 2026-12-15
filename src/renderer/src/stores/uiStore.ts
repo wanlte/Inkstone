@@ -36,11 +36,33 @@ interface UiPrefs {
 export const CHAT_SPLIT_MIN = 0.25
 export const CHAT_SPLIT_MAX = 0.65
 
+/**
+ * 对话面板的像素级宽度下限，必须与 `.chat-split-pane { min-width }` 一致。
+ *
+ * 两处约束若不一致，JS 会把面板拖到 CSS 不允许的宽度，表现为
+ * 「鼠标还在动、面板却不动」的死区（1280 宽窗口下实测约 68px）。
+ */
+export const CHAT_SPLIT_MIN_PX = 320
+
 export const ACCENT_KEYS: AccentKey[] = ['blue', 'green', 'clay', 'violet', 'slate']
 export const EDITOR_FONT_SIZES = [13, 14.5, 16, 18]
 
-export function clampChatSplitRatio(ratio: number): number {
+/**
+ * 把对话面板宽度钳制到允许区间。
+ *
+ * 传入 `containerWidth` 时，像素下限（CHAT_SPLIT_MIN_PX）优先于比例下限，
+ * 保证结果不会小于 CSS 实际渲染得出来的宽度；不传时退化为纯比例钳制，
+ * 供持久化恢复等拿不到容器尺寸的场景使用。
+ */
+export function clampChatSplitRatio(ratio: number, containerWidth?: number): number {
   if (!Number.isFinite(ratio)) return 0.42
+  if (typeof containerWidth === 'number' && Number.isFinite(containerWidth) && containerWidth > 0) {
+    // 像素约束优先：窄容器下像素下限可能超过比例上限，此时以像素为准，
+    // 但仍封顶到 100%，避免面板宽度越界。
+    const minRatio = Math.min(1, CHAT_SPLIT_MIN_PX / containerWidth)
+    const maxRatio = Math.max(minRatio, CHAT_SPLIT_MAX)
+    return Math.min(maxRatio, Math.max(minRatio, ratio))
+  }
   return Math.min(CHAT_SPLIT_MAX, Math.max(CHAT_SPLIT_MIN, ratio))
 }
 
